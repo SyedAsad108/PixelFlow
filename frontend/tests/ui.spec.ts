@@ -1,0 +1,258 @@
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+const sample = readFileSync("public/samples/alpine.jpg");
+const photo = (name: string) => ({
+  name,
+  mimeType: "image/jpeg",
+  buffer: sample,
+});
+const broken = {
+  name: "corrupt.jpg",
+  mimeType: "image/jpeg",
+  buffer: Buffer.from("broken"),
+};
+async function visit(page: Page, slug = "overview") {
+  await page.goto("/#" + slug);
+  await expect(page.locator("main h1")).toBeVisible();
+  await expect(
+    page.locator("main .card:visible, main .tile:visible").first(),
+  ).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).hostname === "127.0.0.1"
+      ? route.continue()
+      : route.abort(),
+  );
+});
+test("local gallery, filtered pagination, details, escape and JPEG download", async ({
+  page,
+}) => {
+  await visit(page);
+  await page.getByRole("link", { name: "View gallery" }).click();
+  await expect(page.locator(".tile")).toHaveCount(12);
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.locator(".tile")).toHaveCount(2);
+  await page.getByLabel("Filter by status").selectOption("COMPLETED");
+  await page.getByLabel("Filter by batch").selectOption({ index: 1 });
+  await expect(page.locator(".tile")).toHaveCount(5);
+  await page.getByLabel("Search images").fill("something else");
+  await expect(page.getByText("No matching images")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: /alpine-lake/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("300 × 200")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("link", { name: "Download thumbnail" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("alpine-lake-thumb.jpg");
+  expect(readFileSync(await file.path())).toEqual(
+    readFileSync("public/previews/alpine.jpg"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+});
+test("mixed files, browser processing, reload recovery and scoped removal", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await page
+    .locator("input[type=file]")
+    .setInputFiles([
+      photo("user-photo.jpg"),
+      broken,
+      { name: "wrong.gif", mimeType: "image/gif", buffer: Buffer.from("gif") },
+    ]);
+  await expect(page.getByRole("alert")).toContainText("matching extension");
+  await page.getByRole("button", { name: "Upload 2 images" }).click();
+  await expect(page.getByText("100%", { exact: true })).toHaveCount(2);
+  await page.reload();
+  await expect(page.getByText("2 of 2 processed · 1 failed")).toBeVisible();
+  await page.getByRole("link", { name: "View batch" }).click();
+  await expect(page.locator(".tile")).toHaveCount(2);
+  await page.getByRole("button", { name: /user-photo/ }).click();
+  await expect(page.getByText("300 × 200")).toBeVisible();
+  const result = await page.getByRole("dialog").evaluate(async (el) => {
+    const a = el.querySelector("a")!;
+    const bytes = await (await fetch(a.href)).blob();
+    const img = await createImageBitmap(bytes);
+    return [bytes.type, img.width, img.height];
+  });
+  expect(result).toEqual(["image/jpeg", 300, 200]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: /Failed jobs/ }).click();
+  await page.getByRole("button", { name: /corrupt.jpg/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("INVALID_IMAGE");
+  await expect(page.getByRole("dialog")).toContainText(
+    "No queue in browser mode",
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Demo settings" }).click();
+  await page.getByRole("button", { name: "Clear local uploads" }).click();
+  await page.getByText("Confirm removal").click();
+  await expect(page.getByText("corrupt.jpg")).toHaveCount(0);
+  await expect(page.getByText("damaged-scan.jpg")).toBeVisible();
+});
+test("drag and drop single file, validation and processing progress", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await page.locator("input[type=file]").setInputFiles([
+    { name: "zero.png", mimeType: "image/png", buffer: Buffer.alloc(0) },
+    {
+      name: "huge.jpg",
+      mimeType: "image/jpeg",
+      buffer: Buffer.alloc(26214401),
+    },
+  ]);
+  await expect(page.getByText("This file is empty.")).toBeVisible();
+  await expect(page.getByText("File exceeds 25 MiB.")).toBeVisible();
+  await page.getByText("Clear selection").click();
+  await page.locator("input[type=file]").setInputFiles({
+    name: "boundary.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.alloc(26214400),
+  });
+  await expect(page.getByText("Upload 1 image", { exact: true })).toBeEnabled();
+  await page.getByText("Clear selection").click();
+  await page.locator(".drop").evaluate(async (target) => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(
+        [await (await fetch("/samples/coast.jpg")).blob()],
+        "dropped.jpg",
+        { type: "image/jpeg" },
+      ),
+    );
+    target.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true }),
+    );
+  });
+  await page.getByText("Upload 1 image", { exact: true }).click();
+  await expect(page.getByText("1 of 1 processed · 0 failed")).toBeVisible();
+  await expect(page.getByLabel("Processing progress")).toHaveJSProperty(
+    "value",
+    1,
+  );
+});
+test("simulated chart keyboard navigation, time range and read-only benchmark", async ({
+  page,
+}) => {
+  await visit(page, "monitoring");
+  await expect(page.getByText(/Simulated metrics/)).toBeVisible();
+  const chart = page.getByRole("slider", { name: "Queue depth samples" });
+  await page.getByLabel("Queue depth period").selectOption("5");
+  await chart.focus();
+  await chart.press("ArrowLeft");
+  await expect(chart).toHaveAttribute("aria-valuenow", "3");
+  await page.getByRole("link", { name: "Benchmarks" }).click();
+  await expect(page.getByText("194.41 s")).toBeVisible();
+  await page.getByLabel("Experiment").selectOption("LT-08");
+  await expect(
+    page
+      .getByText("Failed jobs", { exact: true })
+      .locator("..")
+      .filter({ has: page.locator("dd") }),
+  ).toContainText("10");
+  await expect(page.getByText(/Recorded AWS results/)).toBeVisible();
+});
+test("mobile navigation and all six routes fit 375px", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 810 });
+  await visit(page);
+  for (const name of [
+    "Upload images",
+    "Gallery",
+    "Monitoring",
+    "Failed jobs",
+    "Benchmarks",
+    "Overview",
+  ]) {
+    await page.getByLabel("Open menu").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("link", { name: new RegExp(name) })
+      .click();
+    await expect(page.locator("main h1")).toHaveText(name);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(375);
+  }
+});
+test("accessibility scan across all six views", async ({ page }) => {
+  const issues = new Set<string>();
+  for (const slug of [
+    "overview",
+    "upload",
+    "gallery",
+    "monitoring",
+    "failures",
+    "benchmarks",
+  ]) {
+    await visit(page, slug);
+    const result = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+    for (const violation of result.violations)
+      issues.add(
+        violation.id +
+          " " +
+          violation.nodes[0].target.join(" ") +
+          " " +
+          violation.nodes[0].failureSummary,
+      );
+  }
+  expect([...issues]).toEqual([]);
+});
+test("delayed metrics, operator denial and paused admission", async ({
+  page,
+}) => {
+  await visit(page, "monitoring");
+  const settings = page.getByRole("button", { name: "Local demo" });
+  await settings.click();
+  await page.getByLabel("Monitoring scenario").selectOption("delayed");
+  await page.getByLabel("Pause new uploads").check();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText(/Data stale/).first()).toBeVisible();
+  await settings.click();
+  await page.getByLabel("Monitoring scenario").selectOption("denied");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alert")).toContainText("access denied");
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await page.getByRole("link", { name: "Upload images" }).click();
+  await page.locator("input[type=file]").setInputFiles(photo("paused.jpg"));
+  await expect(
+    page.getByRole("button", { name: "Upload 1 image" }),
+  ).toBeDisabled();
+});
+test("PNG and WebP decode locally, oversized header is rejected", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await page.locator(".drop").evaluate(async (target) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 350;
+    canvas.height = 700;
+    const data = new DataTransfer();
+    for (const ext of ["png", "webp"]) {
+      const type = "image/" + ext;
+      const blob = await new Promise<Blob>((resolve) =>
+        canvas.toBlob((b) => resolve(b!), type),
+      );
+      data.items.add(new File([blob], "valid." + ext, { type }));
+      if (ext === "png") {
+        const bytes = await blob.arrayBuffer();
+        new DataView(bytes).setUint32(16, 90000);
+        data.items.add(new File([bytes], "oversized.png", { type }));
+      }
+    }
+    target.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true }),
+    );
+  });
+  await page.getByText("Upload 3 images", { exact: true }).click();
+  await expect(page.getByText("3 of 3 processed · 1 failed")).toBeVisible();
+  await page.getByRole("button", { name: /oversized.png.*Failed/i }).click();
+  await expect(page.getByRole("dialog")).toContainText("PIXEL_LIMIT");
+});

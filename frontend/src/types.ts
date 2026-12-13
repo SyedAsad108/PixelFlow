@@ -1,0 +1,66 @@
+import type { components } from "./schema";
+type Model = components["schemas"];
+export type Job = Model["Job"];
+export type State = Job["status"];
+export type Metrics = Model["Metrics"];
+export type Series = Metrics["series"][string];
+export type Ticket = Model["Ticket"];
+export type Descriptor = Model["File"];
+export type Page = Model["Page"];
+export type Batch = Model["Progress"];
+export type Health = Model["Health"];
+export type Extra = { worker?: string; dlq?: string; sample?: string };
+export type ImageJob = Job & Extra;
+export const failed = (j: Job) =>
+  j.status === "FAILED" ||
+  j.status === "UPLOAD_FAILED" ||
+  j.status === "EXPIRED";
+export const active = (j: Job) => j.status !== "COMPLETED" && !failed(j);
+export const stamp = (at?: string) =>
+  at
+    ? new Date(at).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—";
+export const time = (at: string) =>
+  new Date(at).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+export const short = (id: string) => id.slice(0, 8);
+export const size = (n?: number) =>
+  n === undefined
+    ? "—"
+    : n < 1024
+      ? n + " B"
+      : n < 1048576
+        ? (n / 1024).toFixed(1) + " KB"
+        : (n / 1048576).toFixed(2) + " MB";
+export const dimensions = (w?: number, h?: number) =>
+  w && h ? w + " × " + h : "—";
+export const statusLabel: Record<State, string> = {
+  PENDING: "Pending",
+  PROCESSING: "Processing",
+  FAILED: "Failed",
+  COMPLETED: "Completed",
+  EXPIRED: "Expired",
+  UPLOAD_FAILED: "Upload failed",
+  RETRYING: "Retrying",
+};
+export const errText = (code?: string) =>
+  (
+    ({
+      INVALID_IMAGE:
+        "Image data is incomplete or damaged. Export a new copy and try again.",
+      ANIMATED_IMAGE: "Only still images are supported. Export a single frame.",
+      UNSUPPORTED_FORMAT: "Export the image as a JPEG, PNG or WebP.",
+      PIXEL_LIMIT:
+        "The image exceeds 16 million pixels. Resize it before uploading.",
+      BYTE_LIMIT: "The image exceeds the 25 MiB upload limit.",
+      RECEIVE_LIMIT: "Processing reached the delivery attempt limit.",
+    }) as Record<string, string>
+  )[code ?? ""] ??
+  "Processing could not finish. Check the file and try a new upload.";

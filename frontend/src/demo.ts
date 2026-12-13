@@ -1,0 +1,336 @@
+import { createStore, clear, get, keys, set, setMany } from "idb-keyval";
+import { hash, type Client, type Prepared, type Transfer } from "./client";
+import {
+  active,
+  failed,
+  type ImageJob,
+  type Metrics,
+  type State,
+} from "./types";
+import samples from "./samples.json";
+import { inspectHeader } from "./header";
+const db = createStore("pixelflow-local-v1", "images");
+const key = (id: string) => "job:" + id;
+const now = () => new Date().toISOString();
+const labels = {
+  alpine: "alpine-lake",
+  coast: "sunrise-beach",
+  dunes: "monument-valley",
+  forest: "forest-trail",
+  city: "neon-street",
+  bloom: "spring-tulips",
+  waves: "ocean-swell",
+  summit: "summit-view",
+  palms: "surf-break",
+  lake: "wildlife",
+  sunset: "valley-mist",
+  canyon: "golden-hour",
+};
+const stamp = Date.now();
+const fixtures: ImageJob[] = Object.entries(labels).map(([slug, name], i) => {
+  const t = stamp - (i + 1) * 72000;
+  const at = new Date(t).toISOString();
+  return {
+    ...samples[slug as keyof typeof samples],
+    filename: name + ".jpg",
+    status: "COMPLETED",
+    sample: slug,
+    batchId:
+      i < 5
+        ? "cf7b03a19f7244198bc270012459b0c7"
+        : "931cf0a7ef914a6a82a323db17b9c5ad",
+    attempts: 1,
+    worker: "demo-worker-" + ((i % 3) + 1),
+    createdAt: at,
+    uploadedAt: at,
+    completedAt: new Date(t + 1300).toISOString(),
+  };
+});
+for (const [i, name] of ["damaged-scan.jpg", "wide-panorama.png"].entries()) {
+  const at = new Date(stamp - (i + 1) * 1800000).toISOString();
+  fixtures.push({
+    imageId: (i ? "8b04" : "19f3").repeat(16),
+    batchId: "bae451cf7880457287afadaf99780ca1",
+    filename: name,
+    createdAt: at,
+    uploadedAt: at,
+    failedAt: at,
+    worker: "demo-worker-2",
+    status: "FAILED",
+    attempts: 3,
+    errorCode: i ? "PIXEL_LIMIT" : "INVALID_IMAGE",
+    dlq: "Simulated redrive",
+  });
+}
+async function jobs() {
+  const ids = (await keys<string>(db)).filter((id) => id.startsWith("job:"));
+  const saved = await Promise.all(ids.map((id) => get<ImageJob>(id, db)));
+  return [...saved.filter((x): x is ImageJob => !!x), ...fixtures].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt),
+  );
+}
+export async function removeLocal() {
+  await navigator.locks.request("pixelflow-local", () => clear(db));
+}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+async function transfer(
+  files: Prepared[],
+  requestId: string,
+  batch: string | undefined,
+  report: Transfer,
+) {
+  const group = batch ?? requestId.replaceAll("-", "");
+  const tickets = [];
+  for (const [i, { file }] of files.entries()) {
+    const imageId = await hash(
+      new TextEncoder().encode("uploads/" + group + "/" + requestId + "/" + i)
+        .buffer,
+    );
+    const existing = await get<ImageJob>(key(imageId), db);
+    const row: ImageJob = existing ?? {
+      imageId,
+      batchId: group,
+      filename: file.name,
+      originalSize: file.size,
+      status: "PENDING",
+      attempts: 0,
+      createdAt: now(),
+      uploadedAt: now(),
+    };
+    if (!existing) {
+      // The local transfer is a browser write. Step through the source to show read progress.
+      const stream = file.stream().getReader();
+      let n = 0;
+      while (true) {
+        const { done, value } = await stream.read();
+        if (done) break;
+        n += value.length;
+        report(i, Math.round((95 * n) / file.size));
+      }
+      await setMany(
+        [
+          [key(imageId), row],
+          ["source:" + imageId, file],
+        ],
+        db,
+      );
+    }
+    report(i, 100);
+    tickets.push({ imageId, batchId: group, status: row.status, upload: null });
+  }
+  return tickets;
+}
+async function convert(job: ImageJob) {
+  const file = await get<File>("source:" + job.imageId, db);
+  if (!file) throw Error("INVALID_IMAGE");
+  // Use the browser decoder only for user-selected local files.
+  await inspectHeader(file);
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw Error("INVALID_IMAGE");
+  });
+  try {
+    const { width, height } = bitmap;
+    if (width * height > 16000000) throw Error("PIXEL_LIMIT");
+    const ratio = Math.min(1, 300 / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * ratio)),
+      h = Math.max(1, Math.round(height * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(Error("INVALID_IMAGE"))),
+        "image/jpeg",
+        0.85,
+      ),
+    );
+    return {
+      blob,
+      metadata: {
+        originalFormat: file.type.split("/")[1].toUpperCase(),
+        originalWidth: width,
+        originalHeight: height,
+        thumbnailWidth: w,
+        thumbnailHeight: h,
+        thumbnailSize: blob.size,
+        thumbnailFormat: "JPEG",
+      },
+    };
+  } finally {
+    bitmap.close();
+  }
+}
+async function processOne(row: ImageJob) {
+  const working: ImageJob = {
+    ...row,
+    status: "PROCESSING",
+    worker: "browser-local",
+    processingStartedAt: now(),
+    attempts: 1,
+  };
+  await set(key(row.imageId), working, db);
+  await sleep(650);
+  const start = performance.now();
+  try {
+    const { blob, metadata } = await convert(row);
+    const complete: ImageJob = {
+      ...working,
+      ...metadata,
+      status: "COMPLETED",
+      completedAt: now(),
+      processingTimeMs: Math.round(performance.now() - start),
+    };
+    await setMany(
+      [
+        [key(row.imageId), complete],
+        ["thumb:" + row.imageId, blob],
+      ],
+      db,
+    );
+  } catch (e) {
+    if (
+      !(e instanceof Error) ||
+      !["INVALID_IMAGE", "PIXEL_LIMIT", "ANIMATED_IMAGE"].includes(e.message)
+    )
+      throw e;
+    await set(
+      key(row.imageId),
+      {
+        ...working,
+        status: "FAILED",
+        errorCode: e.message,
+        failedAt: now(),
+        dlq: "No queue in browser mode",
+      },
+      db,
+    );
+  }
+}
+let processing = false;
+export async function resume(changed: () => void) {
+  if (processing) return;
+  processing = true;
+  try {
+    await navigator.locks.request("pixelflow-local", async () => {
+      while (true) {
+        const waiting = (await jobs()).filter(active).reverse().slice(0, 3);
+        if (!waiting.length) break;
+        await Promise.all(waiting.map(processOne));
+        changed();
+      }
+    });
+  } finally {
+    processing = false;
+  }
+}
+export async function media(job: ImageJob, original: boolean) {
+  if (job.sample) {
+    const res = await fetch(
+      "/" + (original ? "samples" : "previews") + "/" + job.sample + ".jpg",
+    );
+    if (!res.ok || !res.headers.get("Content-Type")?.startsWith("image/jpeg"))
+      throw Error("Preview unavailable.");
+    return res.blob();
+  }
+  const value = await get<Blob>(
+    (original ? "source:" : "thumb:") + job.imageId,
+    db,
+  );
+  if (!value) throw Error("Preview unavailable.");
+  return value;
+}
+const activity = [
+  3, 5, 4, 8, 13, 11, 9, 12, 18, 20, 14, 11, 13, 16, 14, 19, 25, 23, 17, 15, 16,
+  13, 16, 20, 18, 21, 26, 24, 21, 23,
+];
+const workers = [
+  1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4,
+  4, 3, 3, 3,
+];
+function telemetry(): Metrics {
+  const t = Math.floor(Date.now() / 60000) * 60000;
+  const line = (values: number[]) => ({
+    state: "current" as const,
+    points: values.map((value, i) => ({
+      value,
+      at: new Date(t - (29 - i) * 60000).toISOString(),
+    })),
+  });
+  const scale = (factor: number) => activity.map((n) => Math.round(n * factor));
+  return {
+    observedAt: now(),
+    waiting: 18,
+    inFlight: 3,
+    dlqVisible: 2,
+    capacity: { running: 3, desired: 3, pending: 0 },
+    series: {
+      imagesPerMinute: line(activity),
+      runningTasks: line(workers),
+      desiredTasks: line([...workers.slice(1), 3]),
+      visible: line(
+        activity.map((n, i) =>
+          i < 29 ? Math.round(n * (i < 17 ? 3.2 : 1.4)) : 18,
+        ),
+      ),
+      cpuPercent: line(scale(2.7)),
+      memoryPercent: line(scale(0.75)),
+      oldestSeconds: line(scale(0.6)),
+      processingP95Ms: line(activity.map((n) => n + 102)),
+      failedAttempts: line(
+        activity.map((_, i) => (i === 9 || i === 19 ? 1 : 0)),
+      ),
+    },
+  };
+}
+export const demo: Client = {
+  async list(failures, cursor) {
+    const start = Number(cursor ?? 0);
+    const rows = (await jobs()).filter((j) => !failures || failed(j));
+    return {
+      items: rows.slice(start, start + 10),
+      nextCursor: rows.length > start + 10 ? String(start + 10) : null,
+    };
+  },
+  async detail(id) {
+    const row =
+      (await get<ImageJob>(key(id), db)) ??
+      fixtures.find((j) => j.imageId === id);
+    if (!row) throw Error("This image was removed.");
+    return row;
+  },
+  async progress(id) {
+    const group = (await jobs()).filter((j) => j.batchId === id);
+    const counts: Record<State, number> = {
+      COMPLETED: 0,
+      PENDING: 0,
+      PROCESSING: 0,
+      FAILED: 0,
+      EXPIRED: 0,
+      UPLOAD_FAILED: 0,
+      RETRYING: 0,
+    };
+    group.forEach((j) => counts[j.status]++);
+    return {
+      counts,
+      total: group.length,
+      batchId: id,
+      notIndexed: 0,
+      completionPercent: group.length
+        ? (100 * group.filter((j) => !active(j)).length) / group.length
+        : 0,
+    };
+  },
+  async metrics() {
+    return telemetry();
+  },
+  async health() {
+    return { status: "ok", admission: "open" };
+  },
+  transfer,
+  media,
+};

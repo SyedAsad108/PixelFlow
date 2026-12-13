@@ -1,0 +1,16 @@
+PixelFlow local demonstration photographs
+Free photos from Unsplash, https://unsplash.com/license
+These assets are bundled for offline use within the image processing demonstration.
+
+summit.jpg https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=900&q=82&fm=jpg
+coast.jpg https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=900&q=82&fm=jpg
+dunes.jpg https://images.unsplash.com/photo-1509316785289-025f5b846b35?w=900&q=82&fm=jpg
+forest.jpg https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=900&q=82&fm=jpg
+city.jpg https://images.unsplash.com/photo-1519608487953-e999c86e7455?w=900&q=82&fm=jpg
+alpine.jpg https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=900&q=82&fm=jpg
+bloom.jpg https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=900&q=82&fm=jpg
+waves.jpg https://images.unsplash.com/photo-1518837695005-2083093ee35b?w=900&q=82&fm=jpg
+canyon.jpg https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=900&q=82&fm=jpg
+lake.jpg https://images.unsplash.com/photo-1472396961693-142e6e269027?w=900&q=82&fm=jpg
+sunset.jpg https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=900&q=82&fm=jpg
+palms.jpg https://images.unsplash.com/photo-1502680390469-be75c86b636f?w=900&q=82&fm=jpg
