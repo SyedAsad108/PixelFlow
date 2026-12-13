@@ -1,6 +1,9 @@
 name: Worker register
 on:
   workflow_call:
+    secrets:
+      WORKER_ACCOUNT_ID:
+        required: true
 
 permissions: {}
 
