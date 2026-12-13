@@ -258,7 +258,8 @@ run "source_scoped_delivery" {
       length(jsondecode(aws_sqs_queue_policy.uploads.policy).Statement) == 2 &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[1].Condition.Bool["aws:SecureTransport"] == "false" &&
       jsondecode(aws_sqs_queue_policy.failed_tls.policy).Statement[0].Effect == "Deny" &&
-      local.worker_environment.MAX_IMAGE_BYTES == "10485760" &&
+      local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
+      local.worker_environment.MAX_IMAGE_PIXELS == "16000000" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Principal.Service == "s3.amazonaws.com" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Action == "sqs:SendMessage" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Resource == aws_sqs_queue.jobs.arn &&
@@ -405,11 +406,17 @@ run "release_scope" {
     condition = (
       jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production" &&
       jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com" &&
+      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:ref"] == "refs/heads/main" &&
+      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:environment"] == "worker-production" &&
+      local.release_policy.Statement[4].Condition.StringEquals["iam:PassedToService"] == "ecs-tasks.amazonaws.com" &&
+      local.release_policy.Statement[4].Action == "iam:PassRole" &&
+      length(local.release_policy.Statement[4].Resource) == 2 &&
       local.release_policy.Statement[1].Resource == aws_ecr_repository.worker.arn &&
       local.release_policy.Statement[4].Resource == [aws_iam_role.execution.arn, aws_iam_role.task.arn] &&
       local.release_policy.Statement[5].Resource == aws_ecs_service.worker.id &&
       local.release_policy.Statement[5].Condition.ArnLike["ecs:task-definition"] == "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:*" &&
-      local.worker_environment.MAX_IMAGE_BYTES == "10485760" &&
+      local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
+      local.worker_environment.MAX_IMAGE_PIXELS == "16000000" &&
       aws_ecs_service.worker.deployment_minimum_healthy_percent == 100 &&
       aws_ecs_service.worker.deployment_maximum_percent == 200 &&
       one(aws_ecs_service.worker.deployment_circuit_breaker).rollback

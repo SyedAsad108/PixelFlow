@@ -30,7 +30,7 @@ jobs:
         run: |
           python -m pip check
           ruff check worker backend scripts tests load-testing
-          ruff format --check worker backend scripts/check_image.py scripts/release_worker.py tests/unit/test_release.py
+          ruff format --check worker backend scripts/check_image.py scripts/release_worker.py scripts/session_policy.py scripts/boundary_images.py tests/unit/test_release.py tests/api/test_limits.py
           mypy worker backend
       - run: python scripts/audit_evidence.py
       - name: Worker, API and release tests

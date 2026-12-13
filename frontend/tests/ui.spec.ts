@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 const sample = readFileSync("public/samples/alpine.jpg");
 const photo = (name: string) => ({
   name,
@@ -12,6 +12,22 @@ const broken = {
   mimeType: "image/jpeg",
   buffer: Buffer.from("broken"),
 };
+// JPEG comments keep the encoded size precise without changing decoded pixels.
+function boundaryJpeg(size: number) {
+  const data = Buffer.alloc(size, 0x78);
+  sample.copy(data, 0, 0, 2);
+  let offset = 2;
+  let remaining = size - sample.length;
+  while (remaining > 0) {
+    const n = remaining <= 65537 ? remaining : Math.min(65537, remaining - 4);
+    data.writeUInt16BE(0xfffe, offset);
+    data.writeUInt16BE(n - 2, offset + 2);
+    offset += n;
+    remaining -= n;
+  }
+  sample.copy(data, offset, 2);
+  return data;
+}
 async function visit(page: Page, slug = "overview") {
   await page.goto("/#" + slug);
   await expect(page.locator("main h1")).toBeVisible();
@@ -27,6 +43,33 @@ test.beforeEach(async ({ page }) => {
       : route.abort(),
   );
 });
+for (const size of [26214399, 26214400]) {
+  test(`browser decodes and thumbnails a ${size}-byte JPEG`, async ({
+    page,
+  }, info) => {
+    const path = info.outputPath("accepted.jpg");
+    writeFileSync(path, boundaryJpeg(size));
+    await visit(page, "upload");
+    const input = page.locator("input[type=file]");
+    await input.setInputFiles(path);
+    await expect(
+      page.getByRole("button", { name: "Upload 1 image" }),
+    ).toBeEnabled();
+    await page.getByRole("button", { name: "Upload 1 image" }).click();
+    await expect(page.getByText("1 of 1 processed · 0 failed")).toBeVisible();
+    await page.getByRole("button", { name: /accepted.jpg/ }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("300 × 200")).toBeVisible();
+    const downloaded = await dialog
+      .getByRole("link", { name: "Download thumbnail" })
+      .evaluate(async (a) => {
+        const blob = await (await fetch((a as HTMLAnchorElement).href)).blob();
+        const image = await createImageBitmap(blob);
+        return [blob.type, image.width, image.height];
+      });
+    expect(downloaded).toEqual(["image/jpeg", 300, 200]);
+  });
+}
 test("local gallery, filtered pagination, details, escape and JPEG download", async ({
   page,
 }) => {

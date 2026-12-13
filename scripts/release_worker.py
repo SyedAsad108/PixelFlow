@@ -46,8 +46,10 @@ def revision(document, image):
     (worker,) = task["containerDefinitions"]
     env = {e["name"]: e["value"] for e in worker["environment"]}
     require(
-        len(env) == len(worker["environment"]) and env.get("MAX_IMAGE_BYTES") == "10485760",
-        "Review the worker byte limit separately",
+        len(env) == len(worker["environment"])
+        and env.get("MAX_IMAGE_BYTES") in {"10485760", "26214400"}
+        and env.get("MAX_IMAGE_PIXELS") == "16000000",
+        "Unexpected worker byte or pixel limit",
     )
     require(
         worker["name"] == "worker"
@@ -64,23 +66,34 @@ def revision(document, image):
         "Unexpected task configuration",
     )
     worker["image"] = image
-    # The phase 7 bootstrap lacks a probe. Add one only to the new image, never overwrite an existing one.
-    if "healthCheck" not in worker:
-        require("ENABLE_LIVENESS" not in env, "Review nonstandard probe configuration")
-        worker["environment"].append({"name": "ENABLE_LIVENESS", "value": "true"})
-        worker["healthCheck"] = {
-            "command": ["CMD", "python", "-m", "worker.health"],
-            "interval": 30,
-            "timeout": 5,
-            "retries": 3,
-            "startPeriod": 60,
-        }
+    for entry in worker["environment"]:
+        if entry["name"] == "MAX_IMAGE_BYTES":
+            entry["value"] = "26214400"
     return task
+
+
+def same_registration(expected, document):
+    """Ignore ECS ordering for tags and environment only. Compare every registerable field."""
+
+    def normalized(task):
+        item = copy.deepcopy(task)
+        item["tags"].sort(key=lambda tag: tag["key"])
+        item["containerDefinitions"][0]["environment"].sort(key=lambda entry: entry["name"])
+        return item
+
+    actual = document["taskDefinition"]
+    (worker,) = actual["containerDefinitions"]
+    env = {e["name"]: e["value"] for e in worker["environment"]}
+    require(env["MAX_IMAGE_BYTES"] == "26214400", "Registered revision lost the 25 MiB limit")
+    require(
+        normalized(revision(document, worker["image"])) == normalized(expected),
+        "Revision differs from approved configuration",
+    )
 
 
 def manifest(ecr, sha, config_digest):
     response = ecr.batch_get_image(repositoryName=SERVICE, imageIds=[{"imageTag": sha}])
-    if response["failures"]:
+    if response.get("failures"):
         require(
             len(response["failures"]) == 1 and response["failures"][0]["failureCode"] == "ImageNotFound",
             "Cannot check ECR tag",
@@ -125,11 +138,11 @@ def publish(ecr, repo, sha, config_digest):
             subprocess.run([*docker, "push", repo + ":" + sha], check=True, stdout=subprocess.DEVNULL)
         digest = manifest(ecr, sha, config_digest)
         require(digest, "Missing image after push")
-    report(f"Commit `{sha}` · immutable ECR manifest `{digest}`")
+    report(f"Commit `{sha}` - immutable ECR manifest `{digest}`")
     return repo + "@" + digest
 
 
-def service(ecs):
+def service(ecs, *, allow_idle=False):
     result = ecs.describe_services(cluster=CLUSTER, services=[SERVICE])
     require(not result["failures"], "Cannot describe the worker")
     (s,) = result["services"]
@@ -137,7 +150,7 @@ def service(ecs):
     breaker = cfg["deploymentCircuitBreaker"]
     require(
         s["status"] == "ACTIVE"
-        and s["desiredCount"] > 0
+        and (s["desiredCount"] == 1 or (allow_idle and s["desiredCount"] == 0))
         and s["deploymentController"]["type"] == "ECS"
         and cfg.get("strategy", "ROLLING") == "ROLLING"
         and cfg["minimumHealthyPercent"] == 100
@@ -149,7 +162,41 @@ def service(ecs):
     return s
 
 
-def verify(ecs, task, timeout=600):
+def verify_runtime(logs, tasks):
+    """Verify events from the exact running tasks without printing arbitrary log payloads."""
+    for task in tasks:
+        task_id = task["taskArn"].rsplit("/", 1)[1]
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                events = logs.get_log_events(
+                    logGroupName="/ecs/" + SERVICE,
+                    logStreamName="ecs/worker/" + task_id,
+                    startFromHead=True,
+                    limit=100,
+                )["events"]
+            except logs.exceptions.ResourceNotFoundException:
+                events = []
+            for event in events:
+                try:
+                    row = json.loads(event["message"])
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(row, dict) and row.get("event") == "worker_started":
+                    require(
+                        (row.get("maxImageBytes"), row.get("maxImagePixels")) == (26214400, 16000000),
+                        "Runtime limits mismatch",
+                    )
+                    report("Worker startup verified - 26214400 bytes - 16000000 pixels")
+                    break
+            else:
+                require(time.monotonic() < deadline, "Missing runtime evidence")
+                time.sleep(5)
+                continue
+            break
+
+
+def verify(ecs, task, timeout=600, logs=None):
     arn = task["taskDefinitionArn"]
     (worker,) = task["containerDefinitions"]
     digest = worker["image"].split("@")[1]
@@ -182,11 +229,14 @@ def verify(ecs, task, timeout=600):
                         )
                         if "healthCheck" in worker:
                             require(t["healthStatus"] == c["healthStatus"] == "HEALTHY", "Worker unhealthy")
-                    status = (
-                        "healthy" if "healthCheck" in worker else "running (legacy revision lacks a probe)"
-                    )
-                    report(f"Revision {task['revision']} · {count}/{count} {status} · `{digest}`")
-                    return
+                    if logs is not None and any(
+                        e["name"] == "MAX_IMAGE_BYTES" and e["value"] == "26214400"
+                        for e in worker["environment"]
+                    ):
+                        verify_runtime(logs, tasks)
+                    status = "healthy" if "healthCheck" in worker else "running (no ECS health probe)"
+                    report(f"Revision {task['revision']} - {count}/{count} {status} - `{digest}`")
+                    return [t.get("taskArn") for t in tasks]
         require(time.monotonic() < deadline, "Deployment timed out")
         time.sleep(10)
 
@@ -195,22 +245,97 @@ def update(ecs, arn):
     ecs.update_service(cluster=CLUSTER, service=SERVICE, taskDefinition=arn)
 
 
-def roll(ecs, previous, candidate):
+def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
     old, new = (t["taskDefinitionArn"] for t in (previous, candidate))
-    require(service(ecs)["taskDefinition"] == old, "Current revision changed during build")
+    require(old != new and service(ecs)["taskDefinition"] == old, "Current revision changed or duplicate")
     report(f"Rolling from revision {previous['revision']} to {candidate['revision']}")
     try:
         update(ecs, new)
-        verify(ecs, candidate)
+        ids = verify(ecs, candidate, logs=logs)
+        if logs is not None:
+            # The original task definition has no health probe. Detect early replacement as well.
+            time.sleep(30)
+            require(ids == verify(ecs, candidate, timeout=0, logs=logs), "Worker replaced during observation")
+        require(not rehearse, "Controlled verifier failure after a successful rollout")
     except Exception:
         report("Release failed. Checking rollback.")
-        current = service(ecs)["taskDefinition"]
-        require(current in (old, new), "Concurrent revision detected. Manual recovery required")
-        if current == new:
-            update(ecs, old)
-        verify(ecs, previous)
+        try:
+            current = service(ecs)["taskDefinition"]
+            require(current in (old, new), "Concurrent revision detected. Manual recovery required")
+            if current == new:
+                update(ecs, old)
+            if logs is not None:
+                active = ecs.describe_task_definition(taskDefinition=old)["taskDefinition"]
+                require(
+                    active == previous and active["status"] == "ACTIVE",
+                    "Rollback revision changed or inactive",
+                )
+            verify(ecs, previous, logs=logs)
+        except Exception:
+            report("ROLLBACK UNVERIFIED - stop releases and inspect ECS immediately")
+            raise
         report("Previous revision verified. Release remains failed.")
         raise
+
+
+def execute(operation, client, account, sha, inputs):
+    repo = f"{account}.dkr.ecr.{REGION}.amazonaws.com/{SERVICE}"
+    require(operation in ("publish", "register", "deploy", "rehearse"), "Invalid release operation")
+    ecr = client("ecr")
+    if operation == "publish":
+        publish(ecr, repo, sha, inputs["SCANNED_DIGEST"])
+        return
+    digest, config = inputs["APPROVED_MANIFEST"], inputs["APPROVED_CONFIG"]
+    require(
+        re.fullmatch(DIGEST, digest)
+        and re.fullmatch(DIGEST, config)
+        and manifest(ecr, sha, config) == digest,
+        "Approved manifest or config mismatch",
+    )
+    image = repo + "@" + digest
+    ecs = client("ecs")
+    family = f"arn:aws:ecs:{REGION}:{account}:task-definition/{SERVICE}:"
+
+    def definition(number):
+        require(re.fullmatch("[1-9][0-9]*", number), "Expected a positive revision number")
+        arn = family + number
+        doc = ecs.describe_task_definition(taskDefinition=arn, include=["TAGS"])
+        require(doc["taskDefinition"]["taskDefinitionArn"] == arn, "Unexpected definition")
+        return doc
+
+    doc = definition(inputs["PREVIOUS"])
+    old = doc["taskDefinition"]
+    iam = f"arn:aws:iam::{account}:role/{SERVICE}"
+    require(
+        old["taskRoleArn"] == iam + "-task"
+        and old["executionRoleArn"] == iam + "-execution"
+        and re.fullmatch(re.escape(repo) + "@" + DIGEST, old["containerDefinitions"][0]["image"]),
+        "Unexpected worker roles or image",
+    )
+    require(
+        service(ecs, allow_idle=operation == "register")["taskDefinition"] == old["taskDefinitionArn"],
+        "Expected service revision changed",
+    )
+    payload = revision(doc, image)
+    if operation == "register":
+        new = ecs.register_task_definition(**payload)["taskDefinition"]
+        report(f"Registered revision {new['revision']} - `{digest}`")
+        same_registration(payload, definition(str(new["revision"])))
+        report("All registered settings verified - 26214400 bytes - no service update")
+        return
+    candidate = definition(inputs["CANDIDATE"])
+    same_registration(payload, candidate)
+    logs = client("logs")
+    if operation == "rehearse":
+        require(
+            any(
+                e["name"] == "MAX_IMAGE_BYTES" and e["value"] == "26214400"
+                for e in old["containerDefinitions"][0]["environment"]
+            ),
+            "Rehearsal requires an already proven 25 MiB baseline",
+        )
+    verify(ecs, old, timeout=0, logs=logs)
+    roll(ecs, old, candidate["taskDefinition"], logs=logs, rehearse=operation == "rehearse")
 
 
 def main():
@@ -233,32 +358,7 @@ def main():
         )
 
     require(client("sts").get_caller_identity()["Account"] == account, "Wrong AWS account")
-    ecs = client("ecs")
-    s = service(ecs)
-    doc = ecs.describe_task_definition(taskDefinition=s["taskDefinition"], include=["TAGS"])
-    old = doc["taskDefinition"]
-    repo = f"{account}.dkr.ecr.{REGION}.amazonaws.com/{SERVICE}"
-    iam = f"arn:aws:iam::{account}:role/{SERVICE}"
-    require(
-        old["taskRoleArn"] == iam + "-task"
-        and old["executionRoleArn"] == iam + "-execution"
-        and re.fullmatch(re.escape(repo) + "@" + DIGEST, old["containerDefinitions"][0]["image"]),
-        "Unexpected worker roles or image",
-    )
-    revision(doc, old["containerDefinitions"][0]["image"])
-    verify(ecs, old, timeout=0)
-    image = publish(client("ecr"), repo, sha, os.environ["SCANNED_DIGEST"])
-    if old["containerDefinitions"][0]["image"] == image:
-        report("Already running this image")
-        return
-    request = revision(doc, image)
-    new = ecs.register_task_definition(**request)["taskDefinition"]
-    require(
-        new["status"] == "ACTIVE" and new["containerDefinitions"][0]["image"] == image,
-        "Unexpected registered revision",
-    )
-    verify(ecs, old, timeout=0)
-    roll(ecs, old, new)
+    execute(os.environ["OPERATION"], client, account, sha, os.environ)
 
 
 if __name__ == "__main__":

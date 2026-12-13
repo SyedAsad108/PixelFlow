@@ -1,13 +1,13 @@
 # PixelFlow — Event-Driven, Auto-Scaling Image Processing Platform
 
 [![PixelFlow CI](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml)
-[Release and rollback guide](docs/releases.md) · [Measured results](docs/benchmark-results.md) · [Dashboard](docs/frontend.md) · [OpenAPI](backend/openapi.yaml) · [Progress](PROGRESS.md)
+[Live demonstration runbook](docs/live-deployment-demo.md) · [Release controls](docs/releases.md) · [Measured results](docs/benchmark-results.md) · [Dashboard](docs/frontend.md) · [OpenAPI](backend/openapi.yaml) · [Progress](PROGRESS.md)
 
 Generating previews in an upload request makes users wait for decoding and resizing. A burst of uploads can also overwhelm a fixed pool. PixelFlow accepts the original in private S3 storage, buffers work in SQS and lets independent Python workers produce JPEG thumbnails. The goals are to bound processing, survive retries and measure when adding workers actually helps.
 
 | Component | Verified scope |
 |---|---|
-| AWS data path | Direct S3 uploads exercised in Mumbai. The Fargate service is idle at zero. Its deployed revision has a 10 MiB limit. |
+| AWS data path | Direct S3 uploads exercised in Mumbai. The Fargate service is idle at zero. Revision 2 still has 10 MiB. The reviewed local target is 25 MiB (26,214,400 bytes) and 16 million pixels. |
 | Browser demo | React and TypeScript process up to 25 MiB locally. Images stay in browser storage, monitoring is simulated and benchmarks come from archived runs. [Desktop](docs/evidence/phase-8b-overview.png) · [Mobile](docs/evidence/phase-8b-mobile.png) |
 | Website | AWS account verification blocked CloudFront. The private S3 origin contains 36 verified files. **No public site URL exists.** [Incident and recovery](docs/phase-8c.md) |
 | API | Ten locally tested Lambda routes with a typed contract. Authentication, hosted API and a live browser-to-AWS journey remain pending. |
@@ -95,7 +95,7 @@ npm.cmd test
 npm.cmd run dev
 ```
 
-Open the printed localhost URL. The Playwright tests default to installed Chrome. For the bundled browser, run `npx.cmd playwright install chromium` and set `$env:PIXELFLOW_BROWSER='chromium'` before testing. Use Ctrl+C and return to the repository root. The local API tests invoke Lambda with gateway events. See the [API guide](docs/backend.md) for reservations, owner checks, presigned transfers and pagination. Regenerate types with `npm.cmd run types` under frontend.
+Open the printed localhost URL. The Playwright tests default to installed Chrome. For the bundled browser, run `npx.cmd playwright install chromium` and set `$env:PIXELFLOW_BROWSER='chromium'` before testing. Use Ctrl+C and return to the repository root. The API signs the exact allowed content length and checksum. The worker verifies bytes and dimensions after transfer. The local API tests invoke Lambda with gateway events. See the [API guide](docs/backend.md) for reservations, owner checks, presigned transfers and pagination. Regenerate types with `npm.cmd run types` under frontend.
 
 ## Container and CI/CD
 
