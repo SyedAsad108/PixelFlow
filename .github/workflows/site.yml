@@ -20,4 +20,4 @@ jobs:
       id-token: write
     secrets:
       WORKER_ACCOUNT_ID: ${{ secrets.WORKER_ACCOUNT_ID }}
-    uses: SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@8b1986fdd7f66893b99b4ec02ac163362b871e74
+    uses: SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@7ffa9d8fefafd1c3f501423738b2666347f0b7e8
