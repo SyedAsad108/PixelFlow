@@ -6,10 +6,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from typing import Any
 from unittest.mock import Mock, call
 
 import pytest
-import yaml
+import yaml  # type: ignore[import-untyped]
 from botocore.session import get_session
 from botocore.validate import validate_parameters
 
@@ -20,7 +21,7 @@ SHA = "a" * 40
 CONFIG = "sha256:" + "c" * 64
 DIGEST = "sha256:" + "b" * 64
 IMAGE = "repo@" + DIGEST
-OLD = {
+OLD: dict[str, Any] = {
     "taskDefinitionArn": "worker:2",
     "revision": 2,
     "family": r.SERVICE,
@@ -49,8 +50,8 @@ OLD = {
         }
     ],
 }
-DOC = {"taskDefinition": OLD, "tags": [{"key": "Project", "value": "PixelFlow"}]}
-NEW = dict(r.revision(DOC, IMAGE), taskDefinitionArn="worker:3", revision=3, status="ACTIVE")
+DOC: dict[str, Any] = {"taskDefinition": OLD, "tags": [{"key": "Project", "value": "PixelFlow"}]}
+NEW: dict[str, Any] = dict(r.revision(DOC, IMAGE), taskDefinitionArn="worker:3", revision=3, status="ACTIVE")
 
 
 def test_registration_preserves_runtime_and_tags():
@@ -427,9 +428,10 @@ def test_no_arbitrary_session_target(candidate):
 
 
 def test_wrong_pixel_limit_or_duplicate_env_fails_closed():
-    for env in [[{"name": "MAX_IMAGE_BYTES", "value": "10485760"}], []]:
+    cases: list[list[dict[str, str]]] = [[{"name": "MAX_IMAGE_BYTES", "value": "10485760"}], []]
+    for env in cases:
         source = deepcopy(DOC)
-        entries = source["taskDefinition"]["containerDefinitions"][0]["environment"]
+        entries: list[dict[str, str]] = source["taskDefinition"]["containerDefinitions"][0]["environment"]
         if env:
             entries.extend(env)
         else:
@@ -506,7 +508,7 @@ def revisions(ecs, monkeypatch):
     prefix = f"arn:aws:ecs:{r.REGION}:{account}:task-definition/{r.SERVICE}:"
     repo = f"{account}.dkr.ecr.{r.REGION}.amazonaws.com/{r.SERVICE}"
     iam = f"arn:aws:iam::{account}:role/{r.SERVICE}"
-    old = deepcopy(OLD)
+    old: dict[str, Any] = deepcopy(OLD)
     old.update(taskDefinitionArn=prefix + "2", taskRoleArn=iam + "-task", executionRoleArn=iam + "-execution")
     old["containerDefinitions"][0]["image"] = repo + "@sha256:" + "1" * 64
     doc = {"taskDefinition": old, "tags": DOC["tags"]}

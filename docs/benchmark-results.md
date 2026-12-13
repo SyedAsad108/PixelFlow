@@ -51,3 +51,19 @@ CloudWatch Logs returned an empty initial page and a continuation token during L
 The [runbook](autoscaling.md#cost-model) explains the cost model. The exported batch estimates total about $0.17 before credits and omit time outside active runs. Across [all 14 tasks](evidence/phase-7/tasks.json), combined start-to-stop time was 2.82 task-hours, roughly $0.051 of compute and IPv4 including idle time. Part of this is already included in the batch estimates. Do not add the two values together. The $0.25–$0.60 pre-run estimate also allowed for monitoring, reads and other requests. Actual AWS charges were not measured.
 
 The [idle inventory](evidence/phase-7-final.txt) shows zero workers, zero policies, no temporary monitoring and empty input/output buckets. The exported records are historical. Their S3 keys refer to test fixtures removed after validation. All 14 workers emitted a shutdown event. The five tasks processing deliberately corrupt files returned 1 because their cumulative failure count was nonzero. Their logs account for all 30 failed attempts.
+
+## Repeated-trial verification (`ONE-R1..R3` and `AUTO-R1..R2`, `pixelflow-dev:4`)
+
+After deploying task revision `4` (`0.25 vCPU`, `512 MiB`, `MAX_IMAGE_BYTES=26214400`) and resetting stale queue messages, repeated live trials (`2048x1536` synthetic JPEG textures, `25` upload threads, `demo_processing_delay=0`) quantified run-to-run variance alongside the archived Phase 7 single-run baselines (`LT-03` / `LT-04` / `LT-05`). Fixed-five (`worker_mode="five"`) repeated trials were not executed live because the deployed service remained in `worker_mode="auto"` and infrastructure changes await explicit approval.
+
+| Trial | Mode (Tasks) | Batch | Upload | Processing Time | Throughput | Peak Wait | Desired = 5 Detect | Task Startup | Scale-In After Terminal | P50 / P95 Conv | Failures |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ONE-R1` | One (1) | 100 | 2.13 s | 23.51 s | 4.25 img/s | 84 | — | — | — | 73 / 123 ms | 0 |
+| `ONE-R2` | One (1) | 100 | 2.13 s | 24.87 s | 4.02 img/s | 80 | — | — | — | 82 / 133 ms | 0 |
+| `ONE-R3` | One (1) | 100 | 2.11 s | 24.57 s | 4.07 img/s | 80 | — | — | — | 74 / 124 ms | 0 |
+| `AUTO-R1` | Auto (1 -> 5 -> 1) | 1,000 | 17.23 s | 207.16 s | 4.83 img/s | 916 | 173.06 s | 19.11 s | 699.39 s (11.66 min) | 73 / 126 ms | 0 |
+| `AUTO-R2` | Auto (1 -> 5 -> 1) | 1,000 | 24.73 s | 194.56 s | 5.14 img/s | 883 | 157.12 s | 25.32 s | 638.32 s (10.64 min) | 73 / 128 ms | 0 |
+
+- **Single-worker repeatability (`n = 3`, 100 images)**: mean `24.32 s` (stdev `0.72 s`), mean throughput `4.12 img/s` (stdev `0.12 img/s`).
+- **Autoscaling repeatability (`n = 2`, 1,000 images)**: mean duration `200.86 s` (stdev `8.91 s`), mean throughput `4.98 img/s` (stdev `0.22 img/s`), mean scale-out detection `165.09 s` (stdev `11.27 s`), mean 4-task cold startup `22.21 s` (stdev `4.39 s`), mean post-terminal return to `1` task `668.86 s` = `11.15 min` (stdev `43.18 s`).
+- **Observed extra-worker work share**: In `AUTO-R1` the initial worker processed `899` images while the `4` added workers processed `101` (`23`–`27` each); in `AUTO-R2` the initial worker processed `808` and the `4` added workers processed `192` (`12`–`86` each). Speedup vs archived single-worker 1,000-image `LT-03` (`234.16 s`) was `1.13x`–`1.20x` (`1.17x` mean), reproducing `LT-04` (`1.20x`, `163.75 s` detect, `18.72 s` startup, `690.01 s` scale-in).

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import boto3
 
-from tests.integration.phase3 import Verification, check, fixture
+from tests.integration.sqs_worker_flow import Verification, check, fixture
 from worker.storage_service import image_id
 
 
@@ -31,40 +31,71 @@ def smoke_test(image):
     scope = f"{region}:{test.account}"
     data, fmt = fixture(0)
     key = test.prefix + "container." + fmt
-    policy = {"Version": "2012-10-17", "Statement": [
-        {"Effect": "Allow", "Action": ["sqs:GetQueueAttributes", "sqs:ReceiveMessage",
-         "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"],
-         "Resource": f"arn:aws:sqs:{scope}:pixelflow-dev-jobs"},
-        {"Effect": "Allow", "Action": ["s3:GetObject"],
-         "Resource": f"arn:aws:s3:::{test.source}/{key}"},
-        {"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"],
-         "Resource": f"arn:aws:s3:::{test.target}/thumbnails/{image_id(key)}.jpg"},
-        {"Effect": "Allow", "Action": ["dynamodb:GetItem", "dynamodb:PutItem",
-         "dynamodb:UpdateItem"],
-         "Resource": f"arn:aws:dynamodb:{scope}:table/{test.worker.jobs.table}",
-         "Condition": {"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [image_id(key)]}}},
-    ]}
+    policy = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Action": [
+                    "sqs:GetQueueAttributes",
+                    "sqs:ReceiveMessage",
+                    "sqs:DeleteMessage",
+                    "sqs:ChangeMessageVisibility",
+                ],
+                "Resource": f"arn:aws:sqs:{scope}:pixelflow-dev-jobs",
+            },
+            {"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": f"arn:aws:s3:::{test.source}/{key}"},
+            {
+                "Effect": "Allow",
+                "Action": ["s3:PutObject", "s3:GetObject"],
+                "Resource": f"arn:aws:s3:::{test.target}/thumbnails/{image_id(key)}.jpg",
+            },
+            {
+                "Effect": "Allow",
+                "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"],
+                "Resource": f"arn:aws:dynamodb:{scope}:table/{test.worker.jobs.table}",
+                "Condition": {"ForAllValues:StringEquals": {"dynamodb:LeadingKeys": [image_id(key)]}},
+            },
+        ],
+    }
     credentials = boto3.client("sts", region_name=region).get_federation_token(
-        Name="PixelFlowLocal", DurationSeconds=900, Policy=json.dumps(policy))["Credentials"]
-    command = ["docker", "run", "--rm", "--name", name, "-i", "--read-only",
-               "--cap-drop=ALL", "--security-opt=no-new-privileges", "--memory=512m",
-               "--cpus=0.25", "--entrypoint", "python"]
+        Name="PixelFlowLocal", DurationSeconds=900, Policy=json.dumps(policy)
+    )["Credentials"]
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "-i",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=512m",
+        "--cpus=0.25",
+        "--entrypoint",
+        "python",
+    ]
     for var in ["AWS_REGION", "QUEUE_URL", "INPUT_BUCKET", "OUTPUT_BUCKET", "DYNAMODB_TABLE"]:
         command += ["--env", var]
     command += [image, "-c", START, test.prefix]
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True) as proc:
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as proc:
+        assert proc.stdin is not None and proc.stdout is not None
         try:
-            proc.stdin.write(json.dumps({
-                "AWS_ACCESS_KEY_ID": credentials["AccessKeyId"],
-                "AWS_SECRET_ACCESS_KEY": credentials["SecretAccessKey"],
-                "AWS_SESSION_TOKEN": credentials["SessionToken"],
-            }) + "\n")
+            proc.stdin.write(
+                json.dumps(
+                    {
+                        "AWS_ACCESS_KEY_ID": credentials["AccessKeyId"],
+                        "AWS_SECRET_ACCESS_KEY": credentials["SecretAccessKey"],
+                        "AWS_SESSION_TOKEN": credentials["SessionToken"],
+                    }
+                )
+                + "\n"
+            )
             proc.stdin.close()
             first = proc.stdout.readline()
             print(first.strip())
-            check(first and json.loads(first)["event"] == "worker_started",
-                  "Container failed before upload")
+            check(first and json.loads(first)["event"] == "worker_started", "Container failed before upload")
             test.put("container." + fmt, data)
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
@@ -84,8 +115,10 @@ def smoke_test(image):
                 print(line)
             test.cleanup()
         events = [json.loads(line)["event"] for line in lines]
-        check(code == 0 and "acknowledged" in events and "worker_stopped" in events,
-              "Expected a successful acknowledgement and graceful SIGTERM shutdown")
+        check(
+            code == 0 and "acknowledged" in events and "worker_stopped" in events,
+            "Expected a successful acknowledgement and graceful SIGTERM shutdown",
+        )
         print("PASS acknowledged, SIGTERM handled, container exited 0")
 
 

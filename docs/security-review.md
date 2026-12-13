@@ -2,7 +2,7 @@
 
 **13 December 2026 · Development · Local and read-only assessment.** Protect image bytes, job integrity, deploy authority, state, availability and the $5 budget. The browser and uploaded bytes are untrusted. Even a valid notification can be stale or duplicated. The repository and CI will become a separate trust boundary before the first deployment.
 
-[Architecture](architecture-review.md) · [Live configuration](evidence/audit-20261213-aws.txt) · [IAM source](../terraform/iam.tf) · [Acceptance tests](rubric-audit.md#c5)
+[Architecture](architecture-review.md) · [Live configuration](evidence/audit-20261213-aws.txt) · [IAM source](../terraform/iam.tf) · [Testing guide](testing.md)
 
 ## Privilege map
 

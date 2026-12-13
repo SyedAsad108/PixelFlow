@@ -12,12 +12,19 @@ def test_demo_observer(app):
     item = app.jobs.get(ticket["imageId"])
     upload = Upload(item["originalKey"], "abc")
     claim = app.store.claim(upload, "busy", 3)
-    event = {"Records": [{"eventSource": "aws:s3", "eventName": "ObjectCreated:Put",
-                          "s3": {"bucket": {"name": SOURCE},
-                                 "object": {"key": upload.key, "eTag": upload.etag}}}]}
+    event = {
+        "Records": [
+            {
+                "eventSource": "aws:s3",
+                "eventName": "ObjectCreated:Put",
+                "s3": {"bucket": {"name": SOURCE}, "object": {"key": upload.key, "eTag": upload.etag}},
+            }
+        ]
+    }
     queue = Mock()
-    queue.receive_message.return_value = {"Messages": [
-        {"Body": "bad"}, {"Body": json.dumps(event), "MessageId": "test"}]}
+    queue.receive_message.return_value = {
+        "Messages": [{"Body": "bad"}, {"Body": json.dumps(event), "MessageId": "test"}]
+    }
     assert observe(app.store, queue, "fixture") == {"failed": 0, "skipped": 2}
     app.store.retry(claim, "process", "INVALID_IMAGE")
     assert observe(app.store, queue, "fixture") == {"failed": 1, "skipped": 1}

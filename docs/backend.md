@@ -1,6 +1,6 @@
 # Phase 8A · Local image API
 
-The [Phase 8C update](phase-8c.md) raised the byte limit to 25 MiB. Use `python scripts/package_api.py` to include the shared worker/errors.py dependency in the Lambda ZIP. The earlier test counts below are the Phase 8A baseline.
+The live deployment enforces a 25 MiB (26,214,400-byte) encoded limit and 16-million-pixel decoded limit across API, worker and frontend. Use `python scripts/package_api.py` to package the 11 Lambda routes (including `worker/errors.py`).
 
 **13 December 2026 · Python 3.12 · HTTP API v2 Lambda handler**  
 [OpenAPI 3.1](../backend/openapi.yaml) · [Handler](../backend/api.py) · [Isolated tests](../tests/api/) · [Fresh environment results](evidence/phase-8a-local.txt)
@@ -85,4 +85,4 @@ These are design inputs for the later Terraform plan. Nothing here provisions in
 | Cost | ALLOW_UPLOADS defaults off. `demo_disable_daily_upload_quota` defaults to `true` in `dev` and `demo` (`DAILY_UPLOAD_LIMIT = "0"`) so multiple demonstration batches can run without a daily upload count limit; set `demo_disable_daily_upload_quota = false` to enforce 100 signed file grants per owner per UTC day (including renewals). Gateway throttling, batch limits, worker admission and budget alerts still apply. |
 | Browser proof | Test exact allowed origins, PUT preflight for Content-Type, If-None-Match and x-amz-checksum-sha256, GET response access, wrong checksum, altered length, reused key, expired credentials, refresh, ownership and real JPEG download. A browser sets Content-Length automatically. Never claim live enforcement from the local SDK tests. |
 
-The next local milestone is [Phase 8B](remediation-plan.md), using these response shapes in React fixtures. AWS deployment, load testing and cleanup remain separate decisions.
+The [React dashboard](frontend.md) connects directly to this hosted HTTP API v2 gateway using Cognito OAuth2 PKCE tokens and bounded request concurrency.

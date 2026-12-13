@@ -250,10 +250,11 @@ class Jobs:
             options["ExclusiveStartKey"] = self.cursors.unpack(params["cursor"], owner, route, now)
         if route == "/failures":
             options.update(
-                FilterExpression="#s IN (:failed, :upload)", ExpressionAttributeNames={"#s": "status"}
+                FilterExpression="#s IN (:failed, :upload, :expired)",
+                ExpressionAttributeNames={"#s": "status"},
             )
             options["ExpressionAttributeValues"].update(
-                encode({":failed": "FAILED", ":upload": "UPLOAD_FAILED"})
+                encode({":failed": "FAILED", ":upload": "UPLOAD_FAILED", ":expired": "EXPIRED"})
             )
         page = self.db.query(**options)
         items = [public_job(decode(item), now) for item in page["Items"]]

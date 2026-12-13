@@ -22,22 +22,24 @@ def jobs(monkeypatch):
     with mock_aws():
         db = boto3.client("dynamodb", region_name="ap-south-1")
         db.create_table(
-            TableName="test-jobs", BillingMode="PAY_PER_REQUEST",
+            TableName="test-jobs",
+            BillingMode="PAY_PER_REQUEST",
             KeySchema=[{"AttributeName": "imageId", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": k, "AttributeType": "S"}
-                                  for k in ("imageId", "batchId")],
-            GlobalSecondaryIndexes=[{
-                "IndexName": "batchId-index", "Projection": {"ProjectionType": "ALL"},
-                "KeySchema": [{"AttributeName": "batchId", "KeyType": "HASH"}],
-            }],
+            AttributeDefinitions=[{"AttributeName": k, "AttributeType": "S"} for k in ("imageId", "batchId")],
+            GlobalSecondaryIndexes=[
+                {
+                    "IndexName": "batchId-index",
+                    "Projection": {"ProjectionType": "ALL"},
+                    "KeySchema": [{"AttributeName": "batchId", "KeyType": "HASH"}],
+                }
+            ],
         )
         yield JobStore(db, "test-jobs", "source", "target", 60)
 
 
 @pytest.fixture
 def consumer(jobs):
-    return Worker(Mock(), URL, Storage(Mock(), "source", "target", ACCOUNT),
-                  ImageConfig(), jobs, 120)
+    return Worker(Mock(), URL, Storage(Mock(), "source", "target", ACCOUNT), ImageConfig(), jobs, 120)
 
 
 KEY = "uploads/test-batch/one.jpg"
@@ -46,9 +48,12 @@ ID = image_id(KEY)
 
 
 def expire(jobs):
-    jobs.client.update_item(TableName=jobs.table, Key=encode({"imageId": ID}),
-                            UpdateExpression="SET leaseUntil = :old",
-                            ExpressionAttributeValues=encode({":old": 1}))
+    jobs.client.update_item(
+        TableName=jobs.table,
+        Key=encode({"imageId": ID}),
+        UpdateExpression="SET leaseUntil = :old",
+        ExpressionAttributeValues=encode({":old": 1}),
+    )
 
 
 def test_register_and_batch(jobs):
@@ -75,8 +80,11 @@ def test_claim_race_expiry_and_fencing(jobs):
         jobs.complete(old, UPLOAD, {})
     new = jobs.claim(UPLOAD, "worker-2", 2)
     assert old.token != new.token
-    for stale_action in [lambda: jobs.renew(old), lambda: jobs.retry(old, "download", "error"),
-                         lambda: jobs.complete(old, UPLOAD, {})]:
+    for stale_action in [
+        lambda: jobs.renew(old),
+        lambda: jobs.retry(old, "download", "error"),
+        lambda: jobs.complete(old, UPLOAD, {}),
+    ]:
         with pytest.raises(conflict):
             stale_action()
     jobs.complete(new, UPLOAD, {"thumbnailSize": 42})
@@ -153,6 +161,7 @@ def test_no_ack_if_busy_or_database_down(consumer):
 
 def test_heartbeat_renews_both(consumer, monkeypatch):
     from worker import database
+
     clock = Mock(return_value=1000)
     monkeypatch.setattr(database, "time", Mock(time=clock))
     claim = consumer.jobs.claim(UPLOAD, "one", 1)
@@ -162,12 +171,14 @@ def test_heartbeat_renews_both(consumer, monkeypatch):
     heartbeat.beat()
     assert consumer.jobs.get(ID)["leaseUntil"] == 1080
     consumer.sqs.change_message_visibility.assert_called_once_with(
-        QueueUrl=URL, ReceiptHandle="receipt", VisibilityTimeout=120)
+        QueueUrl=URL, ReceiptHandle="receipt", VisibilityTimeout=120
+    )
 
 
 def test_reconciler_retains_message(consumer):
     consumer.sqs.get_queue_attributes.return_value = {
-        "Attributes": {"RedrivePolicy": '{"deadLetterTargetArn":"arn:aws:sqs:ap-south-1:123456789012:dlq"}'}}
+        "Attributes": {"RedrivePolicy": '{"deadLetterTargetArn":"arn:aws:sqs:ap-south-1:123456789012:dlq"}'}
+    }
     consumer.sqs.receive_message.return_value = {"Messages": [message(record(KEY))]}
     with pytest.raises(ValueError):
         observe(consumer, URL)
@@ -177,17 +188,20 @@ def test_reconciler_retains_message(consumer):
 
 
 def test_live_verifier_skips_retained_failure_from_another_batch(consumer):
-    from tests.integration.phase4 import MetadataChecks
+    from tests.integration.dlq_lease_recovery import MetadataChecks
 
     verifier = MetadataChecks.__new__(MetadataChecks)
     verifier.worker = consumer
     verifier.dlq = URL.replace("/jobs", "/dlq")
     consumer.prefix = "uploads/test-batch/"
     consumer.sqs.get_queue_attributes.return_value = {
-        "Attributes": {"RedrivePolicy": '{"deadLetterTargetArn":"arn:aws:sqs:ap-south-1:123456789012:dlq"}'}}
+        "Attributes": {"RedrivePolicy": '{"deadLetterTargetArn":"arn:aws:sqs:ap-south-1:123456789012:dlq"}'}
+    }
     previous = "uploads/other-run/bad.jpg"
     consumer.sqs.receive_message.side_effect = [
-        {"Messages": [message(record(previous))]}, {"Messages": [message(record(KEY))]}]
+        {"Messages": [message(record(previous))]},
+        {"Messages": [message(record(KEY))]},
+    ]
     assert verifier.observe_fixture() == {ID: "FAILED"}
     assert consumer.jobs.get(image_id(previous)) == {}
     consumer.sqs.delete_message.assert_not_called()
@@ -212,8 +226,10 @@ def test_crash_after_put(consumer, match):
     def existing(**kwargs):
         put = s3.put_object.call_args.kwargs
         assert put["IfNoneMatch"] == "*"
-        return {"ContentType": "image/jpeg",
-                "ChecksumSHA256": put["ChecksumSHA256"] if match else "different"}
+        return {
+            "ContentType": "image/jpeg",
+            "ChecksumSHA256": put["ChecksumSHA256"] if match else "different",
+        }
 
     s3.head_object.side_effect = existing
     assert consumer.handle(message(record(KEY))) == match

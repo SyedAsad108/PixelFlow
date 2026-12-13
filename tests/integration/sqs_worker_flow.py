@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from PIL import Image
@@ -42,13 +43,15 @@ def crash_target(prefix, pipe):
     worker = Worker.from_env(prefix)
     message = receive(worker.sqs, worker.url)
     check(message is not None, "Crash fixture not delivered")
+    assert message is not None
     uploads = parse_uploads(message["Body"], worker.storage.source, prefix)
 
     def before_write(key, data):
         pipe.send((message["MessageId"], uploads[0].key, len(data)))
         pipe.recv()  # The parent terminates this process while the receipt is outstanding.
 
-    worker.storage.upload = before_write
+    storage_obj: Any = worker.storage
+    storage_obj.upload = before_write
     worker.handle(message)
 
 
@@ -71,49 +74,65 @@ class Verification:
     def preflight(self, *, allow_retained_dlq=False):
         check(self.account == os.environ["TF_VAR_expected_account_id"], "Unexpected account")
         check(os.environ["AWS_REGION"] == os.environ["TF_VAR_aws_region"], "Unexpected region")
-        check(self.source.startswith("pixelflow-dev-originals-") and
-              self.target.startswith("pixelflow-dev-thumbnails-") and
-              self.url.endswith("/pixelflow-dev-jobs"), "Use the dev stack only")
+        check(
+            self.source.startswith("pixelflow-dev-originals-")
+            and self.target.startswith("pixelflow-dev-thumbnails-")
+            and self.url.endswith("/pixelflow-dev-jobs"),
+            "Use the dev stack only",
+        )
         for bucket in (self.source, self.target):
-            listing = self.s3.list_objects_v2(Bucket=bucket, ExpectedBucketOwner=self.account,
-                                               MaxKeys=1)
+            listing = self.s3.list_objects_v2(Bucket=bucket, ExpectedBucketOwner=self.account, MaxKeys=1)
             check(listing["KeyCount"] == 0, "Use empty Phase 3 test buckets")
         main = self.attributes(self.url)
         failed = self.attributes(self.dlq)
-        for attrs in ([main] if allow_retained_dlq else [main, failed]):
-            check(all(int(attrs["ApproximateNumberOfMessages" + suffix]) == 0
-                      for suffix in ("", "NotVisible", "Delayed")), "Use idle queues")
+        for attrs in [main] if allow_retained_dlq else [main, failed]:
+            check(
+                all(
+                    int(attrs["ApproximateNumberOfMessages" + suffix]) == 0
+                    for suffix in ("", "NotVisible", "Delayed")
+                ),
+                "Use idle queues",
+            )
         policy = json.loads(main["RedrivePolicy"])
         self.visibility = int(main["VisibilityTimeout"])
-        check(self.visibility == 120 and int(policy["maxReceiveCount"]) == 3
-              and policy["deadLetterTargetArn"] == failed["QueueArn"], "Unexpected retry policy")
+        check(
+            self.visibility == 120
+            and int(policy["maxReceiveCount"]) == 3
+            and policy["deadLetterTargetArn"] == failed["QueueArn"],
+            "Unexpected retry policy",
+        )
         print(datetime.now(UTC).isoformat(), "Verified idle development stack", self.prefix)
 
     def put(self, name, data):
         key = self.prefix + name
-        self.s3.put_object(Bucket=self.source, Key=key, Body=data,
-                           ExpectedBucketOwner=self.account, IfNoneMatch="*")
+        self.s3.put_object(
+            Bucket=self.source, Key=key, Body=data, ExpectedBucketOwner=self.account, IfNoneMatch="*"
+        )
         self.keys.add(key)
         return key
 
     def verify(self, key, data):
         output = thumbnail_key(key)
-        response = self.s3.get_object(Bucket=self.target, Key=output,
-                                      ExpectedBucketOwner=self.account)
+        response = self.s3.get_object(Bucket=self.target, Key=output, ExpectedBucketOwner=self.account)
         with closing(response["Body"]) as stream:
             thumbnail = stream.read()
         check(response["ContentType"] == "image/jpeg", "Incorrect S3 Content-Type")
         check(thumbnail == process_image(data).thumbnail, "Thumbnail data mismatch")
         with Image.open(BytesIO(thumbnail)) as image:
             image.load()
-            check(image.format == "JPEG" and image.mode == "RGB" and max(image.size) == 300,
-                  "Expected a decodable 300px RGB JPEG")
+            check(
+                image.format == "JPEG" and image.mode == "RGB" and max(image.size) == 300,
+                "Expected a decodable 300px RGB JPEG",
+            )
         self.outputs.add(output)
 
     def start(self, mode):
-        return subprocess.Popen([sys.executable, "-m", "worker.worker", mode,
-                                 "--prefix", self.prefix], cwd=ROOT,
-                                stdout=subprocess.PIPE, text=True)
+        return subprocess.Popen(
+            [sys.executable, "-m", "worker.worker", mode, "--prefix", self.prefix],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
 
     def finish(self, proc, expected):
         try:
@@ -129,15 +148,19 @@ class Verification:
         check(proc.returncode == 0, "Worker process failed")
         writes = [e for e in entries if e["event"] == "thumbnail_written"]
         ack = {e["messageId"] for e in entries if e["event"] == "acknowledged"}
-        check({w["thumbnailKey"] for w in writes} == {thumbnail_key(k) for k in expected},
-              "Incorrect set of outputs")
+        check(
+            {w["thumbnailKey"] for w in writes} == {thumbnail_key(k) for k in expected},
+            "Incorrect set of outputs",
+        )
         check({w["messageId"] for w in writes} == ack, "Missing SQS acknowledgement")
         if len(expected) == 1:
             print(json.dumps(writes[0]))
         for key, data in expected.items():
             self.verify(key, data)
-        print(f"PASS worker {entries[0]['workerId']} exited, {len(ack)} messages acknowledged, "
-              f"{len(expected)} JPEGs downloaded and verified")
+        print(
+            f"PASS worker {entries[0]['workerId']} exited, {len(ack)} messages acknowledged, "
+            f"{len(expected)} JPEGs downloaded and verified"
+        )
 
     def valid_cases(self):
         data, fmt = fixture(0)
@@ -189,17 +212,20 @@ class Verification:
             parent.close()
         check(proc.exitcode not in (None, 0), "Worker did not terminate abruptly")
         print(f"Terminated child PID {proc.pid} before S3 PUT, message {message_id}")
-        result = self.s3.list_objects_v2(Bucket=self.target, Prefix=thumbnail_key(key),
-                                         ExpectedBucketOwner=self.account)
+        result = self.s3.list_objects_v2(
+            Bucket=self.target, Prefix=thumbnail_key(key), ExpectedBucketOwner=self.account
+        )
         check(result["KeyCount"] == 0, "Unexpected output before recovery")
         replacement = Worker.from_env(self.prefix)
         while time.monotonic() - start < self.visibility + 45:
             message = receive(replacement.sqs, replacement.url)
             if message:
                 elapsed = time.monotonic() - start
-                check(message["MessageId"] == message_id and
-                      int(message["Attributes"]["ApproximateReceiveCount"]) >= 2,
-                      "Did not receive the original message again")
+                check(
+                    message["MessageId"] == message_id
+                    and int(message["Attributes"]["ApproximateReceiveCount"]) >= 2,
+                    "Did not receive the original message again",
+                )
                 check(replacement.handle(message), "Replacement failed to acknowledge")
                 self.verify(key, data)
                 print(f"PASS same message recovered after {elapsed:.1f}s, JPEG verified")
@@ -209,13 +235,17 @@ class Verification:
     def corrupt_cases(self):
         # Override only the test receives so the two corrupt cases finish promptly.
         bad = {self.put("text.jpg", b"plain text"), self.put("truncated.jpg", fixture(0)[0][:-50])}
-        attempts = {key: [] for key in bad}
-        isolated = set()
+        attempts: dict[str, list[int]] = {key: [] for key in bad}
+        isolated: set[str] = set()
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline and isolated != bad:
             response = self.sqs.receive_message(
-                QueueUrl=self.url, WaitTimeSeconds=2, MaxNumberOfMessages=1,
-                VisibilityTimeout=5, MessageSystemAttributeNames=["ApproximateReceiveCount"])
+                QueueUrl=self.url,
+                WaitTimeSeconds=2,
+                MaxNumberOfMessages=1,
+                VisibilityTimeout=5,
+                MessageSystemAttributeNames=["ApproximateReceiveCount"],
+            )
             for message in response.get("Messages", []):
                 uploads = parse_uploads(message["Body"], self.source, self.prefix)
                 check(len(uploads) == 1 and uploads[0].key in bad, "Unexpected retry event")
@@ -235,16 +265,17 @@ class Verification:
 
     def cleanup(self):
         errors = []
-        for bucket, keys in [(self.source, self.keys),
-                             (self.target, {thumbnail_key(k) for k in self.keys})]:
+        for bucket, keys in [(self.source, self.keys), (self.target, {thumbnail_key(k) for k in self.keys})]:
             try:
                 listed = self.s3.list_objects_v2(Bucket=bucket, ExpectedBucketOwner=self.account)
                 existing = {obj["Key"] for obj in listed.get("Contents", [])}
                 owned = existing & keys
                 if owned:
                     removed = self.s3.delete_objects(
-                        Bucket=bucket, ExpectedBucketOwner=self.account,
-                        Delete={"Objects": [{"Key": k} for k in sorted(owned)]})
+                        Bucket=bucket,
+                        ExpectedBucketOwner=self.account,
+                        Delete={"Objects": [{"Key": k} for k in sorted(owned)]},
+                    )
                     check(not removed.get("Errors"), "Fixture deletion failed")
                 print("Removed", len(owned), "objects from", bucket)
                 if bucket == self.target:
@@ -268,8 +299,12 @@ class Verification:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-live", required=True, action="store_true",
-                        help="Run 57 small uploads against the idle Phase 3 dev stack")
+    parser.add_argument(
+        "--run-live",
+        required=True,
+        action="store_true",
+        help="Run 57 small uploads against the idle Phase 3 dev stack",
+    )
     parser.parse_args()
     logging.basicConfig(level=logging.WARNING, format="%(message)s", stream=sys.stdout)
     LOGGER.setLevel(logging.INFO)

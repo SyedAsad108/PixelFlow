@@ -2,7 +2,7 @@ import json
 from io import BytesIO
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, JpegImagePlugin
 
 from worker.config import ImageConfig
 from worker.image_processor import ImageValidationError, process_image
@@ -14,15 +14,19 @@ def encode(image, fmt="PNG", **options):
     return stream.getvalue()
 
 
-@pytest.mark.parametrize(("fmt", "size", "expected"), [
-    ("JPEG", (1200, 800), (300, 200)),
-    ("JPEG", (600, 1200), (150, 300)),
-    ("JPEG", (900, 900), (300, 300)),
-    ("PNG", (640, 480), (300, 225)),
-    ("WEBP", (480, 640), (225, 300)),
-    ("PNG", (31, 17), (31, 17)),
-    ("JPEG", (4000, 3000), (300, 225)),
-], ids=["landscape", "portrait", "square", "png", "webp", "small", "large"])
+@pytest.mark.parametrize(
+    ("fmt", "size", "expected"),
+    [
+        ("JPEG", (1200, 800), (300, 200)),
+        ("JPEG", (600, 1200), (150, 300)),
+        ("JPEG", (900, 900), (300, 300)),
+        ("PNG", (640, 480), (300, 225)),
+        ("WEBP", (480, 640), (225, 300)),
+        ("PNG", (31, 17), (31, 17)),
+        ("JPEG", (4000, 3000), (300, 225)),
+    ],
+    ids=["landscape", "portrait", "square", "png", "webp", "small", "large"],
+)
 def test_thumbnail_and_metadata(fmt, size, expected):
     source = encode(Image.new("RGB", size, "navy"), fmt)
     result = process_image(source)
@@ -35,10 +39,14 @@ def test_thumbnail_and_metadata(fmt, size, expected):
     metadata = json.loads(json.dumps(result.metadata))
     assert metadata["processingTimeMs"] >= 0
     assert metadata == {
-        "originalFormat": fmt, "originalSize": len(source),
-        "originalWidth": size[0], "originalHeight": size[1],
-        "thumbnailFormat": "JPEG", "thumbnailSize": len(result.thumbnail),
-        "thumbnailWidth": expected[0], "thumbnailHeight": expected[1],
+        "originalFormat": fmt,
+        "originalSize": len(source),
+        "originalWidth": size[0],
+        "originalHeight": size[1],
+        "thumbnailFormat": "JPEG",
+        "thumbnailSize": len(result.thumbnail),
+        "thumbnailWidth": expected[0],
+        "thumbnailHeight": expected[1],
         "processingTimeMs": metadata["processingTimeMs"],
     }
 
@@ -54,8 +62,10 @@ def test_exif_rotation_and_metadata_removal():
     assert result.metadata["originalWidth"] == 800
     with Image.open(BytesIO(result.thumbnail)) as output:
         assert output.size == (150, 300)
-        assert output.getpixel((75, 50))[0] > 240
-        assert output.getpixel((75, 250))[2] > 240
+        top_px = output.getpixel((75, 50))
+        bottom_px = output.getpixel((75, 250))
+        assert isinstance(top_px, tuple) and top_px[0] > 240
+        assert isinstance(bottom_px, tuple) and bottom_px[2] > 240
         assert not output.getexif()
 
 
@@ -100,8 +110,9 @@ def test_unsupported_format():
 
 
 def test_animated_image():
-    data = encode(Image.new("RGB", (12, 12)), save_all=True,
-                  append_images=[Image.new("RGB", (12, 12), "yellow")])
+    data = encode(
+        Image.new("RGB", (12, 12)), save_all=True, append_images=[Image.new("RGB", (12, 12), "yellow")]
+    )
     with pytest.raises(ImageValidationError) as error:
         process_image(data)
     assert error.value.code == "ANIMATED_IMAGE"
@@ -132,9 +143,14 @@ def test_pillow_bomb_guard(monkeypatch, limit):
     assert error.value.code == "PIXEL_LIMIT"
 
 
-@pytest.mark.parametrize(("mode", "lossless", "chunk"), [
-    ("RGB", False, b"VP8 "), ("RGB", True, b"VP8L"), ("RGBA", False, b"VP8X"),
-])
+@pytest.mark.parametrize(
+    ("mode", "lossless", "chunk"),
+    [
+        ("RGB", False, b"VP8 "),
+        ("RGB", True, b"VP8L"),
+        ("RGBA", False, b"VP8X"),
+    ],
+)
 def test_webp_before_open(monkeypatch, mode, lossless, chunk):
     data = encode(Image.new(mode, (41, 23)), "WEBP", lossless=lossless)
     assert data[12:16] == chunk
@@ -161,13 +177,21 @@ def test_environment_overrides(monkeypatch):
     with Image.open(BytesIO(result.thumbnail)) as thumb:
         assert thumb.size == (120, 60)
         with Image.open(BytesIO(encode(Image.new("RGB", (8, 8)), "JPEG", quality=35))) as reference:
+            assert isinstance(thumb, JpegImagePlugin.JpegImageFile)
+            assert isinstance(reference, JpegImagePlugin.JpegImageFile)
             assert thumb.quantization == reference.quantization
 
 
-@pytest.mark.parametrize(("name", "value"), [
-    ("JPEG_QUALITY", "101"), ("THUMBNAIL_WIDTH", "0"), ("THUMBNAIL_HEIGHT", "invalid"),
-    ("MAX_IMAGE_BYTES", "-1"), ("MAX_IMAGE_PIXELS", "0"),
-])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("JPEG_QUALITY", "101"),
+        ("THUMBNAIL_WIDTH", "0"),
+        ("THUMBNAIL_HEIGHT", "invalid"),
+        ("MAX_IMAGE_BYTES", "-1"),
+        ("MAX_IMAGE_PIXELS", "0"),
+    ],
+)
 def test_bad_environment(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match=name):
@@ -186,4 +210,3 @@ def test_default_byte_boundary():
     with pytest.raises(ImageValidationError) as exc:
         process_image(data + b"\0", config)
     assert exc.value.code == "BYTE_LIMIT"
-

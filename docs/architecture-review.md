@@ -2,7 +2,7 @@
 
 **Problem.** Let a student upload a burst of photos, close the browser and later retrieve proportional JPEG thumbnails. Preserve one logical job per immutable object, contain corrupt files and scale the consumers within a small budget. A successful upload only confirms storage. The job succeeds when the output is durable and the worker commits the matching metadata.
 
-[Evidence audit](rubric-audit.md) · [Trust and risks](security-review.md) · [Implementation order](remediation-plan.md)
+[Trust and risks](security-review.md) · [Demo walkthrough](demo-walkthrough.md) · [Viva guide](viva-guide.md)
 
 ## Current stack and proposed boundaries
 
@@ -71,7 +71,7 @@ Network arrows indicate routing. Service arrows indicate logical calls. A public
 | ADR 02 · Retain the small public-subnet demo | Two eligible zones, no NAT, no listening service and zero worker IP cost while idle. | Outbound HTTPS can reach arbitrary destinations. Use a dedicated network, narrow IAM and strict input validation. Revisit private endpoints before processing sensitive or untrusted production data. |
 | ADR 03 · Use on-demand job storage | Conditional updates provide ownership, and a batch index avoids scanning all jobs for progress. | The index can lag. Read the base item consistently for authoritative status. Add owner queries before exposing any gallery. |
 | ADR 04 · Keep automatic mode opt-in | This deployment can scale within 1–5 when supervised. Idle mode removes workers, alarms and policies. | Uploads can expire in the queue if nobody starts the service. Show actual availability, block new demo admissions while off and drain before shutdown. |
-| ADR 05 · Propose remote state and rolling release | Versioned state and locking support reproducibility. ECS already supports rolling replacement and rollback. | Protect the backend separately. Keep one revision owner, retain a known-good digest and use a real application check. See the [release contract](remediation-plan.md#release-contract). |
+| ADR 05 · Propose remote state and rolling release | Versioned state and locking support reproducibility. ECS already supports rolling replacement and rollback. | Protect the backend separately. Keep one revision owner, retain a known-good digest and use a real application check. See the [release guide](releases.md). |
 
 ## Network alternatives
 

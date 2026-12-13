@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import boto3
 import pytest
-import yaml
+import yaml  # type: ignore[import-untyped]
 from jsonschema import Draft202012Validator, FormatChecker
 from botocore.config import Config
 from moto import mock_aws
@@ -34,17 +34,31 @@ PROGRESS = "GET /batches/{batchId}"
 
 
 def file(data=b"abc", name="photo.jpg", mime="image/jpeg"):
-    return {"filename": name, "size": len(data), "contentType": mime,
-            "sha256": hashlib.sha256(data).hexdigest()}
+    return {
+        "filename": name,
+        "size": len(data),
+        "contentType": mime,
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def event(route, body=None, user="alice", key="client-request-001", path=None, query=None):
-    return {"version": "2.0", "routeKey": route, "pathParameters": path,
-            "queryStringParameters": query, "requestContext": {"authorizer": {"jwt": {
-                "claims": {"sub": user, "iss": ISSUER, "aud": AUDIENCE, "exp": "4102444800"},
-                "scopes": ["pixelflow/images"]}}},
-            "headers": {"idempotency-key": key, "content-type": "application/json"},
-            "body": None if body is None else json.dumps(body)}
+    return {
+        "version": "2.0",
+        "routeKey": route,
+        "pathParameters": path,
+        "queryStringParameters": query,
+        "requestContext": {
+            "authorizer": {
+                "jwt": {
+                    "claims": {"sub": user, "iss": ISSUER, "aud": AUDIENCE, "exp": "4102444800"},
+                    "scopes": ["pixelflow/images"],
+                }
+            }
+        },
+        "headers": {"idempotency-key": key, "content-type": "application/json"},
+        "body": None if body is None else json.dumps(body),
+    }
 
 
 @pytest.fixture(scope="session")
@@ -70,30 +84,52 @@ def app(monkeypatch, contract):
         session = boto3.Session(region_name=REGION)
         db = session.client("dynamodb")
         db.create_table(
-            TableName=TABLE, BillingMode="PAY_PER_REQUEST",
+            TableName=TABLE,
+            BillingMode="PAY_PER_REQUEST",
             KeySchema=[{"AttributeName": "imageId", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": k, "AttributeType": "S"}
-                                  for k in ("imageId", "batchId", "ownerId", "createdOrder")],
+            AttributeDefinitions=[
+                {"AttributeName": k, "AttributeType": "S"}
+                for k in ("imageId", "batchId", "ownerId", "createdOrder")
+            ],
             GlobalSecondaryIndexes=[
-                {"IndexName": "batchId-index", "Projection": {"ProjectionType": "ALL"},
-                 "KeySchema": [{"AttributeName": "batchId", "KeyType": "HASH"}]},
-                {"IndexName": "owner-created-index", "Projection": {"ProjectionType": "ALL"},
-                 "KeySchema": [{"AttributeName": "ownerId", "KeyType": "HASH"},
-                               {"AttributeName": "createdOrder", "KeyType": "RANGE"}]},
-            ])
-        s3 = session.client("s3", config=Config(signature_version="s3v4",
-                                               s3={"addressing_style": "virtual"}))
+                {
+                    "IndexName": "batchId-index",
+                    "Projection": {"ProjectionType": "ALL"},
+                    "KeySchema": [{"AttributeName": "batchId", "KeyType": "HASH"}],
+                },
+                {
+                    "IndexName": "owner-created-index",
+                    "Projection": {"ProjectionType": "ALL"},
+                    "KeySchema": [
+                        {"AttributeName": "ownerId", "KeyType": "HASH"},
+                        {"AttributeName": "createdOrder", "KeyType": "RANGE"},
+                    ],
+                },
+            ],
+        )
+        s3 = session.client("s3", config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
         for bucket in (SOURCE, OUTPUT):
             s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": REGION})
         jobs = Jobs(db, TABLE, SOURCE, Cursors(secrets.token_bytes(32)), 100)
         transfers = Transfers(s3, SOURCE, OUTPUT)
-        monitoring = Monitoring(Mock(), Mock(), Mock(), "https://example.invalid/jobs",
-                                "https://example.invalid/dlq", "cluster", "service", "dev")
-        monitoring.ecs.describe_services.return_value = {"services": [
-            {"desiredCount": 1, "runningCount": 1, "pendingCount": 0}]}
+        monitoring = Monitoring(
+            Mock(),
+            Mock(),
+            Mock(),
+            "https://example.invalid/jobs",
+            "https://example.invalid/dlq",
+            "cluster",
+            "service",
+            "dev",
+        )
+        monitoring.ecs.describe_services.return_value = {
+            "services": [{"desiredCount": 1, "runningCount": 1, "pendingCount": 0}]
+        }
         now = SimpleNamespace(value=datetime(2026, 12, 13, 6, 0, tzinfo=UTC).timestamp())
-        monkeypatch.setattr("botocore.auth.get_current_datetime",
-                            lambda: datetime.fromtimestamp(now.value, UTC).replace(tzinfo=None))
+        monkeypatch.setattr(
+            "botocore.auth.get_current_datetime",
+            lambda: datetime.fromtimestamp(now.value, UTC).replace(tzinfo=None),
+        )
         api = Api(jobs, transfers, monitoring, ISSUER, AUDIENCE, True, lambda: now.value)
         original = Api.handle
 
@@ -108,11 +144,13 @@ def app(monkeypatch, contract):
                     assert result["statusCode"] >= 400
                     schema = contract["components"]["responses"]["Error"]
                 body = schema["content"]["application/json"]["schema"]
-                validator = Draft202012Validator({"components": contract["components"], **body},
-                                                  format_checker=FormatChecker())
+                validator = Draft202012Validator(
+                    {"components": contract["components"], **body}, format_checker=FormatChecker()
+                )
                 # Avoid printing signed URLs or secret headers on validation failure.
-                problems = [(list(e.path), e.validator)
-                            for e in validator.iter_errors(json.loads(result["body"]))]
+                problems = [
+                    (list(e.path), e.validator) for e in validator.iter_errors(json.loads(result["body"]))
+                ]
                 assert not problems, (route, problems)
             return result
 
@@ -124,6 +162,14 @@ def app(monkeypatch, contract):
             assert "no-store" in response["headers"]["cache-control"]
             return json.loads(response["body"])
 
-        yield SimpleNamespace(api=api, call=call, jobs=jobs, monitor=monitoring, now=now,
-                              s3=s3, db=db, session=session,
-                              store=JobStore(db, TABLE, SOURCE, OUTPUT, 60))
+        yield SimpleNamespace(
+            api=api,
+            call=call,
+            jobs=jobs,
+            monitor=monitoring,
+            now=now,
+            s3=s3,
+            db=db,
+            session=session,
+            store=JobStore(db, TABLE, SOURCE, OUTPUT, 60),
+        )

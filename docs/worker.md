@@ -81,11 +81,11 @@ The [worker tests](../tests/unit/test_worker.py) use real image bytes and mocked
 For the current live check use [Phase 4 verification](metadata.md), which supports retained DLQ evidence. The older Phase 3 test below requires empty project buckets and queues, including the DLQ. Stop competing producers and consumers. The optional prefix guard rejects unrelated keys after receiving them. Receiving unrelated work can change its visibility and receive count.
 
 ```powershell
-& $python -u -m tests.integration.phase3 --run-live
+& $python -u -m tests.integration.sqs_worker_flow --run-live
 $LASTEXITCODE
 ```
 
-The [verification program](../tests/integration/phase3.py) checks the identity, names, queue settings and idle state before its 57 small uploads. Allow several minutes. The expected exit is 0.
+The [verification program](../tests/integration/sqs_worker_flow.py) checks the identity, names, queue settings and idle state before its 57 small uploads. Allow several minutes. The expected exit is 0.
 
 | Experiment | Pass condition |
 | --- | --- |

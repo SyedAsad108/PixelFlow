@@ -8,9 +8,10 @@ import os
 import sys
 import time
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
-from tests.integration.phase3 import Verification, check, fixture
+from tests.integration.sqs_worker_flow import Verification, check, fixture
 from worker.heartbeat import Heartbeat
 from worker.queue_service import InvalidEvent, parse_uploads
 from worker.reconcile import observe
@@ -22,8 +23,12 @@ def get_message(worker, visibility=15, timeout=40):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         response = worker.sqs.receive_message(
-            QueueUrl=worker.url, WaitTimeSeconds=3, MaxNumberOfMessages=1,
-            VisibilityTimeout=visibility, MessageSystemAttributeNames=["ApproximateReceiveCount"])
+            QueueUrl=worker.url,
+            WaitTimeSeconds=3,
+            MaxNumberOfMessages=1,
+            VisibilityTimeout=visibility,
+            MessageSystemAttributeNames=["ApproximateReceiveCount"],
+        )
         if response.get("Messages"):
             return response["Messages"][0]
     raise TimeoutError("No message arrived within the test window")
@@ -49,7 +54,8 @@ def paused_worker(prefix, pipe, after_put):
         if not after_put:
             original_put(key, data)
 
-    worker.storage.upload = pause
+    storage_obj: Any = worker.storage
+    storage_obj.upload = pause
     pipe.send(worker.handle(message))
 
 
@@ -66,8 +72,9 @@ class MetadataChecks(Verification):
         return self.jobs.get(image_id(key))
 
     def head(self, key):
-        info = self.s3.head_object(Bucket=self.target, Key=thumbnail_key(key),
-                                   ExpectedBucketOwner=self.account)
+        info = self.s3.head_object(
+            Bucket=self.target, Key=thumbnail_key(key), ExpectedBucketOwner=self.account
+        )
         return info["ETag"], info["LastModified"]
 
     def valid(self):
@@ -78,16 +85,24 @@ class MetadataChecks(Verification):
         check(self.worker.handle(event), "Initial processing failed")
         self.verify(key, data)
         row, head = self.item(key), self.head(key)
-        check(row["status"] == "COMPLETED" and row["attempts"] == 1 and
-              row["sqsReceiveCount"] == 1 and row["workerId"] == WORKER_ID and
-              row["originalSize"] == len(data) and row["originalFormat"] == "JPEG" and
-              (row["originalWidth"], row["originalHeight"]) == (640, 480) and
-              (row["thumbnailWidth"], row["thumbnailHeight"]) == (300, 225) and
-              row["thumbnailSize"] > 0 and row["processingTimeMs"] >= 0 and
-              row["thumbnailBucket"] == self.target and row["thumbnailKey"] == thumbnail_key(key)
-              and row["batchId"] == self.batch and "claimToken" not in row
-              and all(row.get(k) for k in ["uploadedAt", "createdAt", "processingStartedAt",
-                                           "completedAt"]), "Wrong completion metadata")
+        check(
+            row["status"] == "COMPLETED"
+            and row["attempts"] == 1
+            and row["sqsReceiveCount"] == 1
+            and row["workerId"] == WORKER_ID
+            and row["originalSize"] == len(data)
+            and row["originalFormat"] == "JPEG"
+            and (row["originalWidth"], row["originalHeight"]) == (640, 480)
+            and (row["thumbnailWidth"], row["thumbnailHeight"]) == (300, 225)
+            and row["thumbnailSize"] > 0
+            and row["processingTimeMs"] >= 0
+            and row["thumbnailBucket"] == self.target
+            and row["thumbnailKey"] == thumbnail_key(key)
+            and row["batchId"] == self.batch
+            and "claimToken" not in row
+            and all(row.get(k) for k in ["uploadedAt", "createdAt", "processingStartedAt", "completedAt"]),
+            "Wrong completion metadata",
+        )
         print("PASS real JPEG metadata", json.dumps(row, default=str))
         # Replay the captured event through the same record handler. The original receipt
         # was already deleted. The race test below separately verifies actual SQS duplicates.
@@ -111,51 +126,80 @@ class MetadataChecks(Verification):
             check(parent.poll(40), "Child did not reach the S3 boundary")
             owner, msg_id, received_key = parent.recv()
             row = self.item(key)
-            check(received_key == key and row["workerId"] == owner and owner != WORKER_ID and
-                  row["status"] == "PROCESSING" and row["attempts"] == 1,
-                  "Child did not own this fixture")
+            check(
+                received_key == key
+                and row["workerId"] == owner
+                and owner != WORKER_ID
+                and row["status"] == "PROCESSING"
+                and row["attempts"] == 1,
+                "Child did not own this fixture",
+            )
             if crash:
                 proc.terminate()
                 proc.join(10)
                 check(proc.exitcode not in (None, 0), "Crash did not terminate child")
                 head = self.head(key)
                 replay = get_message(self.worker, timeout=145)
-                check(replay["MessageId"] == msg_id and time.time() >= row["leaseUntil"],
-                      "Expected the same message after lease expiry")
+                check(
+                    replay["MessageId"] == msg_id and time.time() >= row["leaseUntil"],
+                    "Expected the same message after lease expiry",
+                )
                 check(self.worker.handle(replay), "Could not reclaim expired lease")
                 final = self.item(key)
-                check(final["status"] == "COMPLETED" and final["attempts"] == 2 and
-                      final["sqsReceiveCount"] == 2 and final["workerId"] == WORKER_ID and
-                      self.head(key) == head, "Crash recovery replaced thumbnail or lost metadata")
-                print("PASS terminated after S3 PUT, expired lease reclaimed on attempt 2,"
-                      " existing output checksum verified, original S3 timestamp unchanged")
+                check(
+                    final["status"] == "COMPLETED"
+                    and final["attempts"] == 2
+                    and final["sqsReceiveCount"] == 2
+                    and final["workerId"] == WORKER_ID
+                    and self.head(key) == head,
+                    "Crash recovery replaced thumbnail or lost metadata",
+                )
+                print(
+                    "PASS terminated after S3 PUT, expired lease reclaimed on attempt 2,"
+                    " existing output checksum verified, original S3 timestamp unchanged"
+                )
             else:
                 # A second identical PUT creates another genuine S3 notification.
-                self.s3.put_object(Bucket=self.source, Key=key, Body=data,
-                                   ExpectedBucketOwner=self.account)
+                self.s3.put_object(Bucket=self.source, Key=key, Body=data, ExpectedBucketOwner=self.account)
                 duplicate = get_message(self.worker, visibility=18)
-                check(key_of(self.worker, duplicate) == key and duplicate["MessageId"] != msg_id,
-                      "Expected a distinct SQS receipt for the same key")
+                check(
+                    key_of(self.worker, duplicate) == key and duplicate["MessageId"] != msg_id,
+                    "Expected a distinct SQS receipt for the same key",
+                )
                 check(not self.worker.handle(duplicate), "Busy job incorrectly acknowledged")
                 time.sleep(13)  # Longer than the initial lease and the first receipt visibility.
                 active = self.item(key)
-                check(active["leaseUntil"] > row["leaseUntil"] and active["leaseUntil"] > time.time()
-                      and active["attempts"] == 1 and active["workerId"] == owner,
-                      "Lease renewal did not protect the active owner")
-                check(not self.sqs.receive_message(QueueUrl=self.url, WaitTimeSeconds=1).get("Messages"),
-                      "Active receipt was not extended")
+                check(
+                    active["leaseUntil"] > row["leaseUntil"]
+                    and active["leaseUntil"] > time.time()
+                    and active["attempts"] == 1
+                    and active["workerId"] == owner,
+                    "Lease renewal did not protect the active owner",
+                )
+                check(
+                    not self.sqs.receive_message(QueueUrl=self.url, WaitTimeSeconds=1).get("Messages"),
+                    "Active receipt was not extended",
+                )
                 parent.send("continue")
                 check(parent.poll(15) and parent.recv(), "Owner failed to commit")
                 proc.join(10)
                 check(proc.exitcode == 0, "Child did not exit successfully")
                 committed = self.item(key)
                 again = get_message(self.worker)
-                check(again["MessageId"] == duplicate["MessageId"] and self.worker.handle(again),
-                      "Duplicate was not acknowledged after completion")
-                check(committed["status"] == "COMPLETED" and committed["attempts"] == 1
-                      and self.item(key) == committed, "Duplicate changed the completed row")
-                print(f"PASS owners {owner} and {WORKER_ID}, one claim, lease and visibility"
-                      " renewed, duplicate acknowledged only after completion")
+                check(
+                    again["MessageId"] == duplicate["MessageId"] and self.worker.handle(again),
+                    "Duplicate was not acknowledged after completion",
+                )
+                check(
+                    committed["status"] == "COMPLETED"
+                    and committed["attempts"] == 1
+                    and self.item(key) == committed,
+                    "Duplicate changed the completed row",
+                )
+                print(
+                    f"PASS owners {owner} and {WORKER_ID}, one claim, lease and visibility"
+                    " renewed, duplicate acknowledged only after completion"
+                )
         finally:
             if proc.is_alive():
                 proc.terminate()
@@ -190,31 +234,46 @@ class MetadataChecks(Verification):
                 self.verify(key, data)
                 complete = True
             else:
-                check(not ok and row["status"] == "RETRYING" and
-                      row["errorCode"] == "INVALID_IMAGE" and row["attempts"] == row["sqsReceiveCount"],
-                      "Failed fixture did not record retry")
+                check(
+                    not ok
+                    and row["status"] == "RETRYING"
+                    and row["errorCode"] == "INVALID_IMAGE"
+                    and row["attempts"] == row["sqsReceiveCount"],
+                    "Failed fixture did not record retry",
+                )
                 attempts.append(int(row["attempts"]))
         check(complete and attempts == [1, 2, 3], "Expected three attempts and one valid output")
         for _ in range(8):
             # A receive after visibility expiry lets SQS perform native redrive.
-            check(not self.sqs.receive_message(QueueUrl=self.url, WaitTimeSeconds=3).get("Messages"),
-                  "Unexpected source event")
+            check(
+                not self.sqs.receive_message(QueueUrl=self.url, WaitTimeSeconds=3).get("Messages"),
+                "Unexpected source event",
+            )
             result = self.observe_fixture()
             if result:
                 break
         check(result == {image_id(bad): "FAILED"}, "No matching DLQ reconciliation")
         failed = self.item(bad)
-        check(failed["errorCode"] == "INVALID_IMAGE" and failed["attempts"] == 3 and
-              failed["dlqMessageId"] and "thumbnailKey" not in failed, "Missing terminal evidence")
+        check(
+            failed["errorCode"] == "INVALID_IMAGE"
+            and failed["attempts"] == 3
+            and failed["dlqMessageId"]
+            and "thumbnailKey" not in failed,
+            "Missing terminal evidence",
+        )
         time.sleep(6)
-        check(self.observe_fixture() == result and self.item(bad) == failed,
-              "DLQ message not retained or repeated reconciliation changed the terminal row")
+        check(
+            self.observe_fixture() == result and self.item(bad) == failed,
+            "DLQ message not retained or repeated reconciliation changed the terminal row",
+        )
         print("PASS mixed uploads, RETRYING 1/2/3 then FAILED, DLQ event retained and observed twice")
 
     def run(self):
         self.preflight(allow_retained_dlq=True)
-        check(self.jobs.table == "pixelflow-dev-jobs" and self.dlq.endswith("/pixelflow-dev-dlq"),
-              "Unexpected metadata table or DLQ")
+        check(
+            self.jobs.table == "pixelflow-dev-jobs" and self.dlq.endswith("/pixelflow-dev-dlq"),
+            "Unexpected metadata table or DLQ",
+        )
         try:
             self.valid()
             self.interrupt(crash=False)
@@ -225,9 +284,12 @@ class MetadataChecks(Verification):
                 if len(rows) == 5 and all(r["status"] in ("FAILED", "COMPLETED") for r in rows):
                     break
                 time.sleep(1)
-            check({r["imageId"] for r in rows} == {image_id(k) for k in self.keys}
-                  and len(rows) == 5 and sum(r["status"] == "COMPLETED" for r in rows) == 4,
-                  "Incorrect GSI batch results")
+            check(
+                {r["imageId"] for r in rows} == {image_id(k) for k in self.keys}
+                and len(rows) == 5
+                and sum(r["status"] == "COMPLETED" for r in rows) == 4,
+                "Incorrect GSI batch results",
+            )
             print("PASS batchId-index", self.batch, "5 unique rows, 4 COMPLETED, 1 FAILED")
         finally:
             self.cleanup()

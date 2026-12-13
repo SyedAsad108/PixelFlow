@@ -29,10 +29,13 @@ def event_keys(body, bucket, allowed):
     for record in payload.get("Records", []):
         s3 = record["s3"]
         key = unquote_plus(s3["object"]["key"])
-        require(record["eventSource"] == "aws:s3" and
-                record["eventName"].startswith("ObjectCreated:") and
-                s3["bucket"]["name"] == bucket and key in allowed,
-                "Unrelated event encountered. Stopping without deleting it.")
+        require(
+            record["eventSource"] == "aws:s3"
+            and record["eventName"].startswith("ObjectCreated:")
+            and s3["bucket"]["name"] == bucket
+            and key in allowed,
+            "Unrelated event encountered. Stopping without deleting it.",
+        )
         keys.add(key)
     require(keys, "Unrecognized message. Stopping without deleting it.")
     return keys
@@ -60,34 +63,46 @@ class LiveChecks:
             args = {"Bucket": bucket, "ExpectedBucketOwner": self.account}
             block = self.s3.get_public_access_block(**args)["PublicAccessBlockConfiguration"]
             require(len(block) == 4 and all(block.values()), "Public access block incomplete")
-            require(not self.s3.get_bucket_policy_status(**args)["PolicyStatus"]["IsPublic"],
-                    "Bucket policy is public")
+            require(
+                not self.s3.get_bucket_policy_status(**args)["PolicyStatus"]["IsPublic"],
+                "Bucket policy is public",
+            )
             conf = self.s3.get_bucket_notification_configuration(**args)
             if bucket == self.output:
-                require(not any(k.endswith("Configuration") or k.endswith("Configurations")
-                                for k in conf), "Output has event notifications")
+                require(
+                    not any(k.endswith("Configuration") or k.endswith("Configurations") for k in conf),
+                    "Output has event notifications",
+                )
             else:
                 routes = conf.get("QueueConfigurations", [])
-                require(len(routes) == 1 and routes[0]["Events"] == ["s3:ObjectCreated:*"],
-                        "Missing upload event rule")
+                require(
+                    len(routes) == 1 and routes[0]["Events"] == ["s3:ObjectCreated:*"],
+                    "Missing upload event rule",
+                )
                 destination = routes[0]["QueueArn"]
 
         for url, name in [(self.jobs, "jobs"), (self.dlq, "dlq")]:
             attrs = self.sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["All"])["Attributes"]
             arn = f"arn:aws:sqs:{region}:{self.account}:{prefix}-{name}"
-            require(attrs["QueueArn"] == arn and attrs.get("SqsManagedSseEnabled") == "true",
-                    "Unexpected queue identity or missing encryption")
-            require(int(attrs["ApproximateNumberOfMessagesNotVisible"]) == 0 and
-                    int(attrs["ApproximateNumberOfMessagesDelayed"]) == 0 and
-                    int(attrs["ApproximateNumberOfMessages"]) <= (1 if name == "jobs" else 0),
-                    "Run only on idle Phase 2 queues")
+            require(
+                attrs["QueueArn"] == arn and attrs.get("SqsManagedSseEnabled") == "true",
+                "Unexpected queue identity or missing encryption",
+            )
+            require(
+                int(attrs["ApproximateNumberOfMessagesNotVisible"]) == 0
+                and int(attrs["ApproximateNumberOfMessagesDelayed"]) == 0
+                and int(attrs["ApproximateNumberOfMessages"]) <= (1 if name == "jobs" else 0),
+                "Run only on idle Phase 2 queues",
+            )
             if name == "jobs":
                 require(destination == arn, "Input events target the wrong queue")
                 self.visibility = int(attrs["VisibilityTimeout"])
                 retry = json.loads(attrs["RedrivePolicy"])
                 self.limit = int(retry["maxReceiveCount"])
-                require(5 <= self.visibility <= 180 and 2 <= self.limit <= 5,
-                        "This bounded test expects 5–180s visibility and 2–5 receives")
+                require(
+                    5 <= self.visibility <= 180 and 2 <= self.limit <= 5,
+                    "This bounded test expects 5–180s visibility and 2–5 receives",
+                )
             else:
                 require(retry["deadLetterTargetArn"] == arn, "Wrong redrive target")
         print("PASS private buckets, upload route, output isolation and encrypted queues")
@@ -95,8 +110,14 @@ class LiveChecks:
     def upload(self, name, output=False):
         bucket = self.output if output else self.source
         key = f"{self.prefix}/{name}.jpg"
-        self.s3.put_object(Bucket=bucket, Key=key, Body=self.jpeg, ContentType="image/jpeg",
-                           ExpectedBucketOwner=self.account, IfNoneMatch="*")
+        self.s3.put_object(
+            Bucket=bucket,
+            Key=key,
+            Body=self.jpeg,
+            ContentType="image/jpeg",
+            ExpectedBucketOwner=self.account,
+            IfNoneMatch="*",
+        )
         self.objects.append((bucket, key))
         self.owned.add(key)
         return key
@@ -108,7 +129,9 @@ class LiveChecks:
 
     def receive(self, url, wait=5):
         messages = self.sqs.receive_message(
-            QueueUrl=url, WaitTimeSeconds=wait, MaxNumberOfMessages=1,
+            QueueUrl=url,
+            WaitTimeSeconds=wait,
+            MaxNumberOfMessages=1,
             MessageSystemAttributeNames=["ApproximateReceiveCount"],
         ).get("Messages", [])
         if not messages:
@@ -153,9 +176,12 @@ class LiveChecks:
         require(self.receive(self.jobs, wait=2) is None, "Event visible too early")
         second = self.next_message(self.jobs, key, self.visibility + 35)
         elapsed = time.monotonic() - start
-        require(first["MessageId"] == second["MessageId"] and
-                int(second["Attributes"]["ApproximateReceiveCount"]) >= 2 and
-                elapsed >= self.visibility - 2, "Unexpected visibility timeout behavior")
+        require(
+            first["MessageId"] == second["MessageId"]
+            and int(second["Attributes"]["ApproximateReceiveCount"]) >= 2
+            and elapsed >= self.visibility - 2,
+            "Unexpected visibility timeout behavior",
+        )
         self.acknowledge(self.jobs, second)
         print(f"PASS same message returned after {elapsed:.1f}s")
 
@@ -164,12 +190,13 @@ class LiveChecks:
         # Accelerate only this disposable message. Never alter the queue default.
         for attempt in range(1, self.limit + 1):
             message = self.next_message(self.jobs, key)
-            require(int(message["Attributes"]["ApproximateReceiveCount"]) == attempt,
-                    "Unexpected receive count")
+            require(
+                int(message["Attributes"]["ApproximateReceiveCount"]) == attempt, "Unexpected receive count"
+            )
             print(f"Unacknowledged receive {attempt}/{self.limit}")
-            self.sqs.change_message_visibility(QueueUrl=self.jobs,
-                                               ReceiptHandle=message["ReceiptHandle"],
-                                               VisibilityTimeout=2)
+            self.sqs.change_message_visibility(
+                QueueUrl=self.jobs, ReceiptHandle=message["ReceiptHandle"], VisibilityTimeout=2
+            )
         # A further receive on the source prompts SQS to move the exhausted message.
         deadline = time.monotonic() + 75
         while time.monotonic() < deadline:
@@ -218,8 +245,12 @@ class LiveChecks:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-live", action="store_true", required=True,
-                        help="Upload 14 fixtures to the isolated deployed stack")
+    parser.add_argument(
+        "--run-live",
+        action="store_true",
+        required=True,
+        help="Upload 14 fixtures to the isolated deployed stack",
+    )
     parser.parse_args()
     import boto3
 
@@ -229,8 +260,10 @@ def main():
     outputs = subprocess.check_output(["terraform", "output", "-json"], cwd=TF_DIR)
     cfg = {name: entry["value"] for name, entry in json.loads(outputs).items()}
     session = boto3.Session(region_name=region)
-    require(session.client("sts").get_caller_identity()["Account"] == account and
-            cfg["region"] == region, "Account or region mismatch")
+    require(
+        session.client("sts").get_caller_identity()["Account"] == account and cfg["region"] == region,
+        "Account or region mismatch",
+    )
     checks = LiveChecks(session, cfg, account)
     checks.preflight(region, environment)
     checks.run()

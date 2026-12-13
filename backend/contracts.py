@@ -83,7 +83,7 @@ def unique_fields(pairs):
     return result
 
 
-def parse_body(event):
+def parse_body(event, require_key=True):
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
     require(
         headers.get("content-type", "").split(";")[0].strip().lower() == "application/json",
@@ -91,7 +91,8 @@ def parse_body(event):
         "JSON_REQUIRED",
     )
     request_id = headers.get("idempotency-key", "")
-    require(re.fullmatch(r"[a-zA-Z0-9_-]{16,80}", request_id), 400, "INVALID_IDEMPOTENCY_KEY")
+    if require_key or request_id:
+        require(re.fullmatch(r"[a-zA-Z0-9_-]{16,80}", request_id), 400, "INVALID_IDEMPOTENCY_KEY")
     raw = event.get("body")
     require(isinstance(raw, str) and len(raw) <= 98304, 400, "INVALID_BODY")
     try:

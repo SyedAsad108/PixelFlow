@@ -1,8 +1,33 @@
-# Phase 1 verification and viva guide
+# Testing Guide & Verification Matrix
 
-Run from the `pixelflow` folder in PowerShell. The suite generates temporary inputs and uses the real Pillow codecs. It runs offline. No AWS profile, Docker, Terraform or running service is required.
+All unit, API, browser, and Terraform tests below run **offline** (no AWS credentials, Docker registry, or live AWS charges required). Live AWS acceptance scripts live strictly under [tests/integration/](../tests/integration/) and run opt-in via `--run-live`.
 
-## Run or select a test
+## Test Suite Summary
+
+| Suite | Command | Count | AWS Required |
+| --- | --- | ---: | --- |
+| Unit tests (`tests/unit/`) | `.\.venv\Scripts\python.exe -m pytest tests/unit -W error` | 160 | No (Moto mocks & Pillow) |
+| API contract & journey tests (`tests/api/`) | `.\.venv\Scripts\python.exe -m pytest tests/api -W error` | 62 | No (Moto DynamoDB/SQS/S3) |
+| Evidence archive integrity | `.\.venv\Scripts\python.exe scripts/audit_evidence.py` | 157 files (7,110 IDs) | No |
+| Frontend Chrome E2E & WCAG | `$env:PIXELFLOW_BROWSER="chrome"; npm --prefix frontend test` | 23 | No (local mock & IndexedDB) |
+| Terraform mocked suites | `terraform -chdir=terraform test` (+ `infra/site`, `infra/state`) | 40 (`37 + 2 + 1`) | No (Terraform mocks) |
+| Live AWS integration suites | `python -m tests.integration.<module> --run-live` | 7 modules | **Yes** (live AWS charges apply) |
+
+## Live Integration Modules (Require AWS Credentials)
+
+Do **not** invoke integration tests on shared production traffic. They require an authorized AWS CLI session (`pixelflow-temporary`, `ap-south-1`).
+
+| Module | Purpose |
+| --- | --- |
+| [s3_sqs_events.py](../tests/integration/s3_sqs_events.py) | Verify `ObjectCreated` S3 -> SQS delivery, output isolation, visibility timeout, and SQS DLQ redrive |
+| [sqs_worker_flow.py](../tests/integration/sqs_worker_flow.py) | Verify live worker polling, 50-image batch processing, crash recovery, and corrupt-image DLQ routing |
+| [dlq_lease_recovery.py](../tests/integration/dlq_lease_recovery.py) | Verify DynamoDB leases, competing workers, pause/crash recovery, and DLQ reconciler |
+| [ecs_service_e2e.py](../tests/integration/ecs_service_e2e.py) | Upload 102 test images to live ECS service, test `StopTask` replacement, verify 102 thumbnails |
+| [docker_worker_local.py](../tests/integration/docker_worker_local.py) | Run local Linux container with scoped STS federation token against live AWS SQS/S3/DynamoDB |
+| [monitoring_alarms.py](../tests/integration/monitoring_alarms.py) | Verify CloudWatch metric filters, dashboard widgets, DLQ monitoring, and alarms during load |
+| [cloudwatch_dashboard.py](../tests/integration/cloudwatch_dashboard.py) | Query CloudWatch Logs Insights saved queries and export dashboard metric series |
+
+## Run Offline Verification (PowerShell)
 
 ```powershell
 $python = '.\.venv\Scripts\python.exe'
@@ -12,7 +37,7 @@ $python = '.\.venv\Scripts\python.exe'
 $LASTEXITCODE
 ```
 
-Expect Python 3.12, no broken requirements, **37 passed** and exit code **0**. The complete `tests/unit` suite also includes nine [Phase 2 checks](infrastructure.md), 35 [worker tests](worker.md) including shutdown and task-role checks, and 13 [metadata checks](metadata.md). Times depend on the computer. Warnings fail this run so unexpected decoder warnings are visible. The tests clear the five image configuration variables within each test and restore them afterwards.
+Expect Python 3.12, no broken requirements, **37 passed** for those two modules and **222 passed** across the full offline Python suite (`160` unit + `62` API). The `tests/unit` suite also includes [offline S3/SQS mock checks](../tests/unit/test_s3_sqs_events.py), worker lifecycle tests, and Moto DynamoDB metadata checks. Warnings fail this run so unexpected decoder warnings are visible. The tests clear the five image configuration variables within each test and restore them afterwards.
 
 For any single case, copy its full identifier from the collection listing, including brackets. Quote it as shown. The same commands work for every row below.
 
@@ -93,10 +118,11 @@ Expect nine valid and five invalid files. A fresh output directory avoids collis
 - **Unexpected rejection** — inspect the error code, encoded file length, dimensions and active environment overrides. Unknown data and unrecognized formats may share `INVALID_IMAGE`.
 - **Failed assertion** — repeat the failing identifier with `-vv -x` to see inputs and the first mismatch.
 
-The [saved test log](evidence/phase-1-pytest.txt) is the recorded local run. Save a separate result for your evaluation without replacing the baseline.
+The [saved unit test log](evidence/phase-1-pytest.txt) is the historical baseline. Run the full current offline suite without modifying repository evidence:
 
 ```powershell
-New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-& $python -m pytest tests/unit -v --no-header -W error | Tee-Object -FilePath "artifacts/pytest-$(Get-Date -Format yyyyMMdd-HHmmss).txt"
-$LASTEXITCODE
+& $python -m pytest tests/unit tests/api -q -W error
+& $python -m ruff check worker backend scripts tests load-testing
+& $python -m ruff format --check worker backend scripts tests load-testing
+& $python -m mypy --explicit-package-bases worker backend scripts tests load-testing
 ```

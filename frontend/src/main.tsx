@@ -226,6 +226,7 @@ function App() {
     [paused, pause] = useState(false);
   const [id, choose] = useState(""),
     [jobs, setJobs] = useState<ImageJob[]>([]),
+    [failureJobs, setFailureJobs] = useState<ImageJob[]>([]),
     [workspace, setWorkspace] = useState<WorkspaceSummary>(
       emptyWorkspaceSummary(),
     ),
@@ -247,14 +248,17 @@ function App() {
   const [slug, group] = hash.slice(1).split("/");
   const page = pages.find((p) => p.id === slug) ?? pages[0];
   const category = pages.indexOf(page) < 3 ? "Workspace" : "Operations";
-  const selected = jobs.find((j) => j.imageId === id);
+  const selected =
+    jobs.find((j) => j.imageId === id) ??
+    failureJobs.find((j) => j.imageId === id);
   const errors = workspace.failed || jobs.filter(failed).length;
   const open = (j: ImageJob) => choose(j.imageId);
   const version = useRef(0);
   const telemetryInFlight = useRef(false);
   const lastJobsSyncAt = useRef(0);
   const liveViewActive = page.id === "monitoring" || page.id === "upload";
-  const needFullCatalog = !live || page.id === "gallery" || page.id === "failures";
+  const needFullGallery = !live || page.id === "gallery";
+  const needFailures = page.id === "failures";
 
   const applyMetricsSnapshot = useCallback(
     (m: Metrics, receivedMs: number) => {
@@ -301,18 +305,29 @@ function App() {
           liveViewActive ||
           Date.now() - lastMetrics.current.at >= 60000;
         const [catalogRes, mRes, h] = await Promise.all([
-          needFullCatalog
-            ? Promise.all([client.list(false), collect(client)]).then(
-                ([firstPage, allRows]) => ({
-                  rows: allRows,
-                  summary: firstPage.workspace ?? summarizeJobs(allRows),
+          needFailures
+            ? Promise.all([client.list(false), collect(client, true)]).then(
+                ([firstPage, failRows]) => ({
+                  rows: firstPage.items,
+                  failures: failRows,
+                  summary:
+                    firstPage.workspace ?? summarizeJobs(firstPage.items),
                 }),
               )
-            : client.list(false).then((firstPage) => ({
-                rows: firstPage.items,
-                summary:
-                  firstPage.workspace ?? summarizeJobs(firstPage.items),
-              })),
+            : needFullGallery
+              ? Promise.all([client.list(false), collect(client)]).then(
+                  ([firstPage, allRows]) => ({
+                    rows: allRows,
+                    failures: [] as ImageJob[],
+                    summary: firstPage.workspace ?? summarizeJobs(allRows),
+                  }),
+                )
+              : client.list(false).then((firstPage) => ({
+                  rows: firstPage.items,
+                  failures: [] as ImageJob[],
+                  summary:
+                    firstPage.workspace ?? summarizeJobs(firstPage.items),
+                })),
           fetchMetrics
             ? client
                 .metrics()
@@ -328,6 +343,7 @@ function App() {
         if (current !== version.current) return;
         lastJobsSyncAt.current = Date.now();
         setJobs(catalogRes.rows);
+        if (needFailures) setFailureJobs(catalogRes.failures);
         setWorkspace(catalogRes.summary);
         setLoaded(true);
         if (mRes.ok) {
@@ -360,7 +376,7 @@ function App() {
         if (manual) setTimeout(() => setLoading(false), 500);
       }
     },
-    [applyMetricsSnapshot, feed, liveViewActive, needFullCatalog],
+    [applyMetricsSnapshot, feed, liveViewActive, needFailures, needFullGallery],
   );
 
   // Dedicated single-flight telemetry poller decoupled from slow gallery pagination
@@ -680,7 +696,7 @@ function App() {
               {(page.id === "gallery" || page.id === "failures") && (
                 <Gallery
                   key={page.id}
-                  jobs={jobs}
+                  jobs={page.id === "failures" ? failureJobs : jobs}
                   group={group}
                   open={open}
                   onlyFailures={page.id === "failures"}

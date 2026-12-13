@@ -22,7 +22,7 @@ def main() -> None:
     cases = {
         "random.jpg": rng.randbytes(1024),
         "empty.png": b"",
-        "truncated.jpg": data[:len(data) // 2],
+        "truncated.jpg": data[: len(data) // 2],
         "text.jpg": b"This is plain text, even with a .jpg extension.\n",
         "invalid-header.png": b"\x89PNG\r\n\x1a\nBAD_HEADER",
     }

@@ -19,15 +19,23 @@ URL = f"https://sqs.ap-south-1.amazonaws.com/{ACCOUNT}/jobs"
 
 
 def record(key="uploads/one.jpg"):
-    return {"eventSource": "aws:s3", "eventName": "ObjectCreated:Put", "s3": {
-        "bucket": {"name": "source"}, "object": {"key": quote_plus(key), "eTag": "abc123"},
-    }}
+    return {
+        "eventSource": "aws:s3",
+        "eventName": "ObjectCreated:Put",
+        "s3": {
+            "bucket": {"name": "source"},
+            "object": {"key": quote_plus(key), "eTag": "abc123"},
+        },
+    }
 
 
 def message(*records):
-    return {"Body": json.dumps({"Records": list(records)}),
-            "MessageId": "message-id", "ReceiptHandle": "private-handle",
-            "Attributes": {"ApproximateReceiveCount": "2"}}
+    return {
+        "Body": json.dumps({"Records": list(records)}),
+        "MessageId": "message-id",
+        "ReceiptHandle": "private-handle",
+        "Attributes": {"ApproximateReceiveCount": "2"},
+    }
 
 
 def jpeg():
@@ -46,8 +54,9 @@ def denied():
 
 @pytest.fixture
 def worker():
-    return Worker(Mock(), URL, Storage(Mock(), "source", "target", ACCOUNT), ImageConfig(),
-                  Mock(lease_seconds=60), 120)
+    return Worker(
+        Mock(), URL, Storage(Mock(), "source", "target", ACCOUNT), ImageConfig(), Mock(lease_seconds=60), 120
+    )
 
 
 def test_multiple_records_worker_order(worker, caplog):
@@ -61,11 +70,20 @@ def test_multiple_records_worker_order(worker, caplog):
     with caplog.at_level(logging.INFO, logger="pixelflow"):
         assert worker.handle(message(*(record(k) for k in keys)))
     assert [call[0] for call in stack.mock_calls] == [
-        "s3.get_object", "s3.put_object", "s3.get_object", "s3.put_object", "sqs.delete_message"]
+        "s3.get_object",
+        "s3.put_object",
+        "s3.get_object",
+        "s3.put_object",
+        "sqs.delete_message",
+    ]
     for index, key in enumerate(keys):
         assert streams[index]["Body"].closed
         assert s3.get_object.call_args_list[index].kwargs == {
-            "Bucket": "source", "Key": key, "IfMatch": '"abc123"', "ExpectedBucketOwner": ACCOUNT}
+            "Bucket": "source",
+            "Key": key,
+            "IfMatch": '"abc123"',
+            "ExpectedBucketOwner": ACCOUNT,
+        }
         output = s3.put_object.call_args_list[index].kwargs
         assert output["Key"] == thumbnail_key(key)
         assert output["Bucket"] == "target" and output["ContentType"] == "image/jpeg"
@@ -81,18 +99,26 @@ def test_multiple_records_worker_order(worker, caplog):
     assert "private-handle" not in caplog.text and "uploads/" not in caplog.text
 
 
-@pytest.mark.parametrize("body", [
-    "not json", "[]", "{}", '{"Records":[]}', '{"Records":[null]}',
-    '{"Event":"s3:TestEvent","Bucket":"foreign"}',
-    '{"Event":"s3:TestEvent","Bucket":"source","Records":[]}',
-    message({**record(), "eventName": "ObjectRemoved:Delete"})["Body"],
-    message({**record(), "eventSource": "aws:sns"})["Body"],
-    message(record(), {"s3": {}})["Body"],
-    message(record(""))["Body"], message(record())["Body"].replace("one.jpg", "%FF"),
-    message(record())["Body"].replace("one.jpg", "%2G"),
-    message(record())["Body"].replace("source", "other"),
-    message(record())["Body"].replace("abc123", "bad tag"),
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"Records":[]}',
+        '{"Records":[null]}',
+        '{"Event":"s3:TestEvent","Bucket":"foreign"}',
+        '{"Event":"s3:TestEvent","Bucket":"source","Records":[]}',
+        message({**record(), "eventName": "ObjectRemoved:Delete"})["Body"],
+        message({**record(), "eventSource": "aws:sns"})["Body"],
+        message(record(), {"s3": {}})["Body"],
+        message(record(""))["Body"],
+        message(record())["Body"].replace("one.jpg", "%FF"),
+        message(record())["Body"].replace("one.jpg", "%2G"),
+        message(record())["Body"].replace("source", "other"),
+        message(record())["Body"].replace("abc123", "bad tag"),
+    ],
+)
 def test_malformed_not_acknowledged(worker, body):
     assert not worker.handle({**message(), "Body": body})
     worker.storage.s3.get_object.assert_not_called()
@@ -153,31 +179,36 @@ def test_poll_once(worker):
     worker.sqs.receive_message.return_value = {}
     assert worker.run(Event(), once=True) == 0
     worker.sqs.receive_message.assert_called_once_with(
-        QueueUrl=URL, WaitTimeSeconds=20, MaxNumberOfMessages=1,
-        MessageSystemAttributeNames=["ApproximateReceiveCount"])
+        QueueUrl=URL,
+        WaitTimeSeconds=20,
+        MaxNumberOfMessages=1,
+        MessageSystemAttributeNames=["ApproximateReceiveCount"],
+    )
 
 
 def test_protection_burst_and_expiry(monkeypatch):
     from worker.protection import TaskProtection
     from worker import protection
+
     clock = Mock(side_effect=[0, 1, 60, 70, 80])
     monkeypatch.setattr(protection.time, "monotonic", clock)
     guard = TaskProtection("http://agent", Mock())
     guard.http = Mock()
     guard.http.open.side_effect = [
-        BytesIO(json.dumps({"protection": {"ProtectionEnabled": v}}).encode())
-        for v in (True, True, False)
+        BytesIO(json.dumps({"protection": {"ProtectionEnabled": v}}).encode()) for v in (True, True, False)
     ]
     for busy in (True, True, True, False, False):
         guard.set_busy(busy)
     payloads = [json.loads(c.args[0].data) for c in guard.http.open.call_args_list]
     assert payloads == [{"ProtectionEnabled": True, "ExpiresInMinutes": 3}] * 2 + [
-        {"ProtectionEnabled": False}]
+        {"ProtectionEnabled": False}
+    ]
     assert not guard.active
 
 
 def test_agent_outage_rate_limited():
     from worker.protection import TaskProtection
+
     guard = TaskProtection("http://agent", Mock())
     guard.http = Mock()
     guard.http.open.side_effect = TimeoutError()
@@ -250,7 +281,8 @@ def test_stop_during_poll_releases_new_receipt(worker):
     worker.sqs.receive_message.side_effect = ending_poll
     assert worker.run(stop) == 0
     worker.sqs.change_message_visibility.assert_called_once_with(
-        QueueUrl=URL, ReceiptHandle="private-handle", VisibilityTimeout=0)
+        QueueUrl=URL, ReceiptHandle="private-handle", VisibilityTimeout=0
+    )
     worker.jobs.claim.assert_not_called()
     worker.sqs.delete_message.assert_not_called()
 
@@ -258,19 +290,32 @@ def test_stop_during_poll_releases_new_receipt(worker):
 @pytest.mark.parametrize("failure", [None, "role", "static", "missing-endpoint"])
 def test_ecs_role_guard(monkeypatch, caplog, failure):
     from worker import worker as module
+
     session = Mock()
     role = "other" if failure == "role" else "worker-task"
     session.client.return_value.get_caller_identity.return_value = {
-        "Account": ACCOUNT, "Arn": f"arn:aws:sts::{ACCOUNT}:assumed-role/{role}/session"}
+        "Account": ACCOUNT,
+        "Arn": f"arn:aws:sts::{ACCOUNT}:assumed-role/{role}/session",
+    }
     session.client.return_value.get_queue_attributes.return_value = {
-        "Attributes": {"VisibilityTimeout": "120"}}
+        "Attributes": {"VisibilityTimeout": "120"}
+    }
     monkeypatch.setattr(module.boto3, "Session", lambda **kw: session)
-    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
-                 "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"):
+    for name in (
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    ):
         monkeypatch.delenv(name, raising=False)
-    for name, value in dict(AWS_REGION="ap-south-1", QUEUE_URL=URL, DYNAMODB_TABLE="jobs",
-                            INPUT_BUCKET="source", OUTPUT_BUCKET="target",
-                            EXPECTED_TASK_ROLE="worker-task").items():
+    for name, value in dict(
+        AWS_REGION="ap-south-1",
+        QUEUE_URL=URL,
+        DYNAMODB_TABLE="jobs",
+        INPUT_BUCKET="source",
+        OUTPUT_BUCKET="target",
+        EXPECTED_TASK_ROLE="worker-task",
+    ).items():
         monkeypatch.setenv(name, value)
     if failure != "missing-endpoint":
         monkeypatch.setenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/test-only")
@@ -287,11 +332,13 @@ def test_ecs_role_guard(monkeypatch, caplog, failure):
 
 def test_wrong_account_and_same_bucket(monkeypatch):
     from worker import worker as module
+
     session = Mock()
     session.client.return_value.get_caller_identity.return_value = {"Account": "999999999999"}
     monkeypatch.setattr(module.boto3, "Session", lambda **kw: session)
-    for name, value in dict(AWS_REGION="ap-south-1", QUEUE_URL=URL,
-                            INPUT_BUCKET="source", OUTPUT_BUCKET="target").items():
+    for name, value in dict(
+        AWS_REGION="ap-south-1", QUEUE_URL=URL, INPUT_BUCKET="source", OUTPUT_BUCKET="target"
+    ).items():
         monkeypatch.setenv(name, value)
     with pytest.raises(ValueError, match="caller account"):
         Worker.from_env()

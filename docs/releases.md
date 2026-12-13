@@ -1,6 +1,6 @@
 # Worker release and evaluation guide
 
-**Phase 9B** · [Live demonstration steps](live-deployment-demo.md). This revision separates approvals and proposes a 25 MiB worker limit. Do not dispatch the older combined release from earlier commits. The AWS service remains on revision 2 with a 10 MiB limit.
+**CI/CD Release Pipeline** · [Live demonstration walkthrough](demo-walkthrough.md). The worker service runs revision 4 (`ENABLE_LIVENESS=true`, `MAX_IMAGE_BYTES=26214400`, 16M pixel cap) and the public site deploys cleanly through GitHub OIDC.
 
 ## Audit and design
 
@@ -50,8 +50,8 @@ flowchart LR
 
 ## Supervised release and rollback
 
-After authorization, use the [step-by-step runbook](live-deployment-demo.md) and select one action per dispatch on main. The protected job requires the current full SHA. Only publish rebuilds, scans and pushes. Register binds the approved ECR manifest and configuration digest to that SHA, copies every writable task field and updates the image and byte ceiling. Deploy checks the registered fields again and switches the service to the approved revision. The rehearsal action injects a verifier failure only after a proven 25 MiB baseline exists. The role is disabled by default. No push or pull request invokes these actions.
+After authorization, use the [demonstration walkthrough](demo-walkthrough.md) and select one action per dispatch on main. The protected job requires the current full SHA. Only publish rebuilds, scans and pushes. Register binds the approved ECR manifest and configuration digest to that SHA, copies every writable task field and updates the image and byte ceiling. Deploy checks the registered fields again and switches the service to the approved revision. The rehearsal action injects a verifier failure only after a proven 25 MiB baseline exists. The role is disabled by default. No push or pull request invokes these actions.
 
 The existing 100/200 rolling strategy permits temporary overlap for a one-worker service. A shared queue needs no traffic switching or load balancer. The [ECS circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html) can restore the most recent completed deployment. The verifier checks the specific revision and digest, rollout state, desired and running counts, no pending tasks, the configured health check if present, the startup limits in each 25 MiB task's own stream and a second observation after 30 seconds. Revision 2 has no ECS probe. The migration preserves this absence. Verify a thumbnail independently.
 
-A failed update or verifier triggers a check for ECS recovery and restoration of the captured revision where necessary. A competing third revision stops automated recovery. Recovery must be verified, and the release stays failed. Cancellation can interrupt this process. Use the [supervised recovery steps](live-deployment-demo.md). Rollback to revision 2 restores the old 10 MiB setting.
+A failed update or verifier triggers a check for ECS recovery and restoration of the captured revision where necessary. A competing third revision stops automated recovery. Recovery must be verified, and the release stays failed. Cancellation can interrupt this process. Use the [demonstration walkthrough](demo-walkthrough.md). Rollback to revision 2 restores the old 10 MiB setting.

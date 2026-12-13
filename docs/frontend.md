@@ -1,7 +1,7 @@
 # Phase 8B · PixelFlow dashboard
 
 **13 December 2026 · Local browser demonstration**  
-[Source](../frontend/) · [OpenAPI contract](../backend/openapi.yaml) · [Reproduction log](evidence/phase-8b-local.txt) · [Release checklist](remediation-plan.md)
+[Source](../frontend/) · [OpenAPI contract](../backend/openapi.yaml) · [Demo walkthrough](demo-walkthrough.md) · [UI test log](evidence/phase-8b-local.txt)
 
 ![PixelFlow overview with local photo samples and simulated pipeline metrics](evidence/phase-8b-overview.png)
 
