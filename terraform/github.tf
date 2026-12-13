@@ -15,7 +15,7 @@ variable "release_workflow_sha" {
   type        = string
   default     = ""
   validation {
-    condition     = !var.enable_worker_release || var.release_workflow_sha == "27df081d2fc3d400553b205f763bbf9d3dfe3e5f"
+    condition     = !var.enable_worker_release || var.release_workflow_sha == "33361c77a68dbea4e344855c9d088ffb5662ca43"
     error_message = "Release federation requires the exact reusable workflow commit pinned by deploy.yml."
   }
 }
@@ -140,7 +140,11 @@ locals {
         Sid      = "RuntimeLimits", Effect = "Allow", Action = "logs:GetLogEvents"
         Resource = "arn:aws:logs:${var.aws_region}:${var.expected_account_id}:log-group:/ecs/${local.worker_name}:log-stream:ecs/worker/*"
       }
-    ], local.deploy_updates)
+      ], local.deploy_updates, [for grant in [{
+        Sid       = "PassApprovedWorkerRoles", Effect = "Allow", Action = "iam:PassRole"
+        Resource  = local.release_roles
+        Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+    }] : grant if length(local.approved_worker_arns) > 0])
   }
 }
 
