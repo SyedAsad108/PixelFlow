@@ -1,0 +1,16 @@
+# Optional nonsecret overrides. Account, environment and region are supplied by session.ps1.
+monthly_budget_usd = 5
+# Set true only for a supervised, chargeable worker run.
+run_worker       = false
+worker_image_tag = "phase7-b156740a5ba7"
+# one and five are fixed. auto enables both queue-based policies.
+worker_mode           = "one"
+demo_processing_delay = 0
+queue = {
+  long_poll_seconds      = 20
+  visibility_seconds     = 120
+  retention_seconds      = 345600
+  dlq_retention_seconds  = 1209600
+  max_receive_count      = 3
+  sqs_managed_encryption = true
+}

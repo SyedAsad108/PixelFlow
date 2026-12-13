@@ -1,0 +1,390 @@
+# Terraform's mock provider simulates resources in test-only state. No AWS calls.
+mock_provider "aws" {}
+
+override_resource {
+  target = aws_appautoscaling_policy.out
+  values = { arn = "arn:aws:autoscaling:ap-south-1:123456789012:scalingPolicy:out" }
+}
+
+override_resource {
+  target = aws_appautoscaling_policy.in
+  values = { arn = "arn:aws:autoscaling:ap-south-1:123456789012:scalingPolicy:in" }
+}
+
+run "automatic_capacity" {
+  variables {
+    run_worker  = true
+    worker_mode = "auto"
+  }
+  assert {
+    condition = (
+      aws_appautoscaling_target.worker.resource_id == "service/pixelflow-dev/pixelflow-dev-worker" &&
+      aws_appautoscaling_target.worker.min_capacity == 1 &&
+      aws_appautoscaling_target.worker.max_capacity == 5 &&
+      aws_cloudwatch_metric_alarm.health["backlog"].metric_name == "ApproximateNumberOfMessagesVisible" &&
+      aws_cloudwatch_metric_alarm.health["backlog"].threshold == 51 &&
+      one(aws_cloudwatch_metric_alarm.health["backlog"].alarm_actions) == aws_appautoscaling_policy.out[0].arn &&
+      one(aws_cloudwatch_metric_alarm.idle[0].alarm_actions) == aws_appautoscaling_policy.in[0].arn &&
+      one(one(aws_appautoscaling_policy.in[0].step_scaling_policy_configuration).step_adjustment).scaling_adjustment == -1 &&
+      alltrue([for depth, adjustment in { "51" = 1, "200" = 1, "201" = 2, "500" = 2, "501" = 4, "2000" = 4 } :
+        [for s in one(aws_appautoscaling_policy.out[0].step_scaling_policy_configuration).step_adjustment :
+          s.scaling_adjustment if tonumber(depth) - 51 >= tonumber(s.metric_interval_lower_bound) &&
+          tonumber(depth) - 51 < tonumber(coalesce(s.metric_interval_upper_bound, "1000000"))
+        ] == [adjustment]
+      ])
+    )
+    error_message = "Verify queue thresholds, policy direction and capacity."
+  }
+}
+
+run "fixed_five" {
+  variables {
+    run_worker  = true
+    worker_mode = "five"
+  }
+  assert {
+    condition = (
+      aws_appautoscaling_target.worker.min_capacity == 5 &&
+      aws_appautoscaling_target.worker.max_capacity == 5 &&
+      length(aws_appautoscaling_policy.out) + length(aws_appautoscaling_policy.in) == 0 &&
+      length(aws_cloudwatch_metric_alarm.health["backlog"].alarm_actions) == 0 &&
+      length(aws_cloudwatch_metric_alarm.idle[0].alarm_actions) == 0 &&
+      local.worker_environment.DEMO_PROCESSING_DELAY == "0"
+    )
+    error_message = "A fixed benchmark needs five workers without policies or delay."
+  }
+}
+
+run "reject_unknown_worker_mode" {
+  command = plan
+  variables { worker_mode = "unlimited" }
+  expect_failures = [var.worker_mode]
+}
+
+run "idle_monitoring" {
+  assert {
+    condition = (
+      one(aws_ecs_cluster.worker.setting).value == "disabled" &&
+      aws_appautoscaling_target.worker.min_capacity == 0 &&
+      aws_appautoscaling_target.worker.max_capacity == 0 &&
+      length(aws_cloudwatch_log_metric_filter.worker) == 0 &&
+      length(aws_cloudwatch_metric_alarm.health) == 0 &&
+      length(aws_cloudwatch_metric_alarm.idle) == 0 &&
+      length(aws_cloudwatch_dashboard.monitor) == 0 &&
+      length(aws_cloudwatch_query_definition.worker) == 7
+    )
+    error_message = "Idle deployments should retain queries without alarms, dashboard, filters or Container Insights."
+  }
+}
+
+run "monitoring" {
+  variables {
+    run_worker = true
+  }
+  assert {
+    condition = (
+      length(aws_cloudwatch_log_metric_filter.worker) == 3 &&
+      aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"].metric_transformation[0].value == "$.processingTimeMs" &&
+      length(aws_cloudwatch_query_definition.worker) == 7 &&
+      length(jsondecode(aws_cloudwatch_dashboard.monitor[0].dashboard_body).widgets) == 11 &&
+      length(aws_cloudwatch_metric_alarm.health) == 4 &&
+      aws_cloudwatch_metric_alarm.health["dlq"].dimensions.QueueName == aws_sqs_queue.failed.name &&
+      length(aws_cloudwatch_metric_alarm.idle[0].metric_query) == 3 &&
+      aws_cloudwatch_metric_alarm.idle[0].evaluation_periods == 3
+    )
+    error_message = "Review dashboard, queries, metrics, alarm coverage and idle monitoring cost."
+  }
+}
+
+run "supervised_monitoring" {
+  variables {
+    run_worker         = true
+    log_retention_days = 5
+  }
+  assert {
+    condition = (
+      one(aws_ecs_cluster.worker.setting).value == "enabled" &&
+      aws_cloudwatch_log_group.worker.retention_in_days == 5 &&
+      aws_cloudwatch_log_group.performance.retention_in_days == 5
+    )
+    error_message = "Supervised demo needs task counts and bounded log retention."
+  }
+}
+
+run "reject_unlimited_logs" {
+  command = plan
+  variables {
+    log_retention_days = 0
+  }
+  expect_failures = [var.log_retention_days]
+}
+
+override_resource {
+  target = aws_iam_role.task
+  values = { arn = "arn:aws:iam::123456789012:role/pixelflow-dev-worker-task" }
+}
+
+override_resource {
+  target = aws_iam_role.execution
+  values = { arn = "arn:aws:iam::123456789012:role/pixelflow-dev-worker-execution" }
+}
+
+override_resource {
+  target = aws_ecs_cluster.worker
+  values = { id = "arn:aws:ecs:ap-south-1:123456789012:cluster/pixelflow-dev" }
+}
+
+override_resource {
+  target = aws_ecs_task_definition.worker
+  values = { arn = "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:1" }
+}
+
+override_data {
+  target = data.aws_availability_zones.available
+  values = { names = ["ap-south-1a", "ap-south-1b"] }
+}
+
+override_data {
+  target = data.aws_ecr_image.worker
+  values = { image_digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+}
+
+variables {
+  cursor_key          = "mock-only-key-for-terraform-test-0000"
+  expected_account_id = "123456789012"
+  budget_email        = "tests@example.invalid"
+}
+
+override_resource {
+  target = aws_s3_bucket.images["input"]
+  values = { id = "mock-input", arn = "arn:aws:s3:::mock-input" }
+}
+
+override_resource {
+  target = aws_s3_bucket.images["output"]
+  values = { id = "mock-output", arn = "arn:aws:s3:::mock-output" }
+}
+
+override_resource {
+  target = aws_sqs_queue.jobs
+  values = { arn = "arn:aws:sqs:ap-south-1:123456789012:pixelflow-dev-jobs" }
+}
+
+override_resource {
+  target = aws_sqs_queue.failed
+  values = { arn = "arn:aws:sqs:ap-south-1:123456789012:pixelflow-dev-dlq" }
+}
+
+run "secure_worker" {
+  assert {
+    condition = (
+      aws_ecr_repository.worker.image_tag_mutability == "IMMUTABLE" &&
+      aws_ecr_repository.worker.image_scanning_configuration[0].scan_on_push &&
+      aws_appautoscaling_target.worker.max_capacity == 0 &&
+      aws_ecs_service.worker.launch_type == "FARGATE" &&
+      aws_ecs_service.worker.deployment_circuit_breaker[0].rollback &&
+      length(aws_security_group.worker.ingress) == 0 &&
+      one(aws_security_group.worker.egress).from_port == 443 &&
+      one(aws_security_group.worker.egress).to_port == 443 &&
+      length(distinct(aws_subnet.public[*].availability_zone)) == 2 &&
+      aws_ecs_task_definition.worker.cpu == "256" &&
+      aws_ecs_task_definition.worker.memory == "512" &&
+      aws_iam_role.task.name != aws_iam_role.execution.name &&
+      aws_cloudwatch_log_group.worker.retention_in_days == 3 &&
+      jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].readonlyRootFilesystem &&
+      endswith(local.worker_image, "@${data.aws_ecr_image.worker.image_digest}")
+    )
+    error_message = "Require a private, digest-pinned non-listening worker and an idle default."
+  }
+}
+
+run "single_task_demo" {
+  variables { run_worker = true }
+  assert {
+    condition = (
+      aws_appautoscaling_target.worker.min_capacity == 1 &&
+      aws_appautoscaling_target.worker.max_capacity == 1 &&
+      aws_ecs_service.worker.network_configuration[0].assign_public_ip &&
+      jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].user == "10001:10001" &&
+      length(setintersection(toset(keys(local.worker_environment)), toset(["AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID", "AWS_SESSION_TOKEN"]))) == 0 &&
+      alltrue([for statement in jsondecode(aws_iam_role_policy.task.policy).Statement : statement.Resource != "*"])
+    )
+    error_message = "Expected a single non-root worker using the scoped task role."
+  }
+}
+
+run "job_metadata" {
+  assert {
+    condition = (
+      output.dynamodb_table == "pixelflow-dev-jobs" &&
+      aws_dynamodb_table.jobs.billing_mode == "PAY_PER_REQUEST" &&
+      aws_dynamodb_table.jobs.hash_key == "imageId" &&
+      one(aws_dynamodb_table.jobs.global_secondary_index).name == "batchId-index" &&
+      one(aws_dynamodb_table.jobs.global_secondary_index).projection_type == "ALL" &&
+      one(one(aws_dynamodb_table.jobs.global_secondary_index).key_schema).attribute_name == "batchId" &&
+      one(one(aws_dynamodb_table.jobs.global_secondary_index).key_schema).key_type == "HASH"
+    )
+    error_message = "Require the on-demand image table and its batch query index."
+  }
+}
+
+run "private_storage" {
+  assert {
+    condition = (
+      output.input_bucket != output.output_bucket &&
+      length(aws_s3_bucket.images) == 2 &&
+      alltrue([for k, b in aws_s3_bucket.images :
+        !b.force_destroy &&
+        aws_s3_bucket_public_access_block.images[k].block_public_acls &&
+        aws_s3_bucket_public_access_block.images[k].ignore_public_acls &&
+        aws_s3_bucket_public_access_block.images[k].block_public_policy &&
+        aws_s3_bucket_public_access_block.images[k].restrict_public_buckets &&
+        aws_s3_bucket_ownership_controls.images[k].rule[0].object_ownership == "BucketOwnerEnforced" &&
+        one(one(aws_s3_bucket_server_side_encryption_configuration.images[k].rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256" &&
+        jsondecode(aws_s3_bucket_policy.https[k].policy).Statement[0].Condition.Bool["aws:SecureTransport"] == "false" &&
+        jsondecode(aws_s3_bucket_policy.https[k].policy).Statement[0].Effect == "Deny"
+      ])
+    )
+    error_message = "Both buckets require public access blocks, ownership controls, encryption and TLS."
+  }
+}
+
+run "source_scoped_delivery" {
+  assert {
+    condition = (
+      aws_s3_bucket_notification.uploads.bucket == "mock-input" &&
+      one(aws_s3_bucket_notification.uploads.queue).queue_arn == aws_sqs_queue.jobs.arn &&
+      one(one(aws_s3_bucket_notification.uploads.queue).events) == "s3:ObjectCreated:*" &&
+      length(jsondecode(aws_sqs_queue_policy.uploads.policy).Statement) == 2 &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[1].Condition.Bool["aws:SecureTransport"] == "false" &&
+      jsondecode(aws_sqs_queue_policy.failed_tls.policy).Statement[0].Effect == "Deny" &&
+      local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Principal.Service == "s3.amazonaws.com" &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Action == "sqs:SendMessage" &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Resource == aws_sqs_queue.jobs.arn &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Condition.ArnEquals["aws:SourceArn"] == "arn:aws:s3:::mock-input" &&
+      jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == var.expected_account_id
+    )
+    error_message = "Allow only the intended S3 source and account to publish object creation events."
+  }
+}
+
+run "retry_and_isolation" {
+  assert {
+    condition = (
+      !aws_sqs_queue.jobs.fifo_queue &&
+      aws_sqs_queue.jobs.sqs_managed_sse_enabled && aws_sqs_queue.failed.sqs_managed_sse_enabled &&
+      aws_sqs_queue.jobs.visibility_timeout_seconds == 120 &&
+      aws_sqs_queue.jobs.receive_wait_time_seconds == 20 &&
+      aws_sqs_queue.jobs.message_retention_seconds == 345600 &&
+      aws_sqs_queue.failed.message_retention_seconds == 1209600 &&
+      jsondecode(aws_sqs_queue.jobs.redrive_policy).maxReceiveCount == 3 &&
+      jsondecode(aws_sqs_queue.jobs.redrive_policy).deadLetterTargetArn == aws_sqs_queue.failed.arn &&
+      jsondecode(aws_sqs_queue_redrive_allow_policy.failed.redrive_allow_policy).redrivePermission == "byQueue" &&
+      one(jsondecode(aws_sqs_queue_redrive_allow_policy.failed.redrive_allow_policy).sourceQueueArns) == aws_sqs_queue.jobs.arn
+    )
+    error_message = "SQS visibility, polling, retention, encryption or redrive changed."
+  }
+}
+
+run "budget_alerts" {
+  assert {
+    condition = (
+      aws_budgets_budget.monthly.limit_amount == "5" &&
+      aws_budgets_budget.monthly.time_unit == "MONTHLY" &&
+      toset([for n in aws_budgets_budget.monthly.notification : n.threshold]) == toset([80, 100]) &&
+      alltrue([for n in aws_budgets_budget.monthly.notification :
+      n.notification_type == "ACTUAL" && one(n.subscriber_email_addresses) == var.budget_email])
+    )
+    error_message = "Expected monthly actual spending alerts at 80% and 100%."
+  }
+}
+
+run "reject_short_dlq_retention" {
+  command = plan
+  variables {
+    queue = { dlq_retention_seconds = 345600 }
+  }
+  expect_failures = [var.queue]
+}
+
+run "reject_invalid_identity" {
+  command = plan
+  variables {
+    expected_account_id = "unverified"
+  }
+  expect_failures = [var.expected_account_id]
+}
+
+run "reject_missing_budget_details" {
+  command = plan
+  variables {
+    budget_email       = ""
+    monthly_budget_usd = 0
+  }
+  expect_failures = [var.budget_email, var.monthly_budget_usd]
+}
+
+run "reject_unencrypted_queues" {
+  command = plan
+  variables { queue = { sqs_managed_encryption = false } }
+  expect_failures = [var.queue]
+}
+
+run "no_development_observer" {
+  command = plan
+  variables { observe_demo_failures = true }
+  expect_failures = [var.observe_demo_failures]
+}
+
+run "isolated_demo" {
+  command = plan
+  variables {
+    environment           = "demo"
+    run_worker            = true
+    enable_liveness       = true
+    worker_image_tag      = "phase8-mock"
+    observe_demo_failures = true
+    site_origin           = "https://example.cloudfront.net"
+    alarm_topic_arn       = "arn:aws:sns:ap-south-1:123456789012:pixelflow-demo-alerts"
+  }
+  assert {
+    condition = (
+      length(aws_lambda_function.observer) == 1 &&
+      one(aws_cloudwatch_metric_alarm.health["errors"].ok_actions) == var.alarm_topic_arn &&
+      one(aws_cloudwatch_metric_alarm.health["errors"].alarm_actions) == var.alarm_topic_arn &&
+      local.worker_environment.ENABLE_LIVENESS == "true"
+    )
+    error_message = "Require supervised observation, liveness and recovery alerts."
+  }
+}
+
+run "reject_wildcard_origin" {
+  command = plan
+  variables {
+    site_origin = "*"
+    cursor_key  = "mock-only-key-for-terraform-test-0000"
+  }
+  expect_failures = [var.site_origin]
+}
+
+run "api_opt_in" {
+  command = plan
+  variables {
+    site_origin = "https://example.cloudfront.net"
+    cursor_key  = "mock-only-key-for-terraform-test-0000"
+  }
+  assert {
+    condition = (
+      length(aws_apigatewayv2_route.images) == 10 &&
+      alltrue([for route in aws_apigatewayv2_route.images : route.authorization_type == "JWT"]) &&
+      one(aws_apigatewayv2_route.images["GET /metrics"].authorization_scopes) == "pixelflow/metrics" &&
+      one(aws_cognito_user_pool.users["api"].admin_create_user_config).allow_admin_create_user_only &&
+      !aws_cognito_user_pool_client.browser["api"].generate_secret &&
+      length(aws_dynamodb_table.jobs.global_secondary_index) == 2 &&
+      one(one(aws_s3_bucket_cors_configuration.browser["input"].cors_rule).allowed_origins) == var.site_origin &&
+      one(one(aws_s3_bucket_cors_configuration.browser["output"].cors_rule).allowed_methods) == "GET"
+    )
+    error_message = "Require restricted identity, ten scoped routes, owner queries and narrow CORS."
+  }
+}
