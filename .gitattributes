@@ -1,0 +1,6 @@
+# Keep the raw bytes used by scripts/audit_evidence.py across platforms.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+docs/evidence/phase-* -text
+docs/evidence/phase-*/** -text
