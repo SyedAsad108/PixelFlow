@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -52,7 +53,7 @@ def inspect_image(tag, sha):
     return (image.get("Descriptor") or {}).get("annotations", {}).get("config.digest", image["Id"])
 
 
-def check(sha):
+def check(sha, export=None):
     if not re.fullmatch("[a-f0-9]{40}", sha):
         raise ValueError("Full commit SHA required")
     tag = "pixelflow-worker:" + sha
@@ -136,10 +137,17 @@ def check(sha):
                 print(v["VulnerabilityID"], v["PkgName"], v.get("FixedVersion", "no fix"))
         if counts["HIGH"] + counts["CRITICAL"]:
             raise RuntimeError("Image blocked by vulnerability threshold")
+        if export is not None:
+            # Transfer the exact scanned bytes to a fresh runner. Never rebuild under OIDC.
+            shutil.copyfile(archive, export)
+            with open(export, "rb") as image:
+                archive_hash = hashlib.file_digest(image, "sha256").hexdigest()
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf8") as out:
             print("config_digest=" + digest, file=out)
+            if export is not None:
+                print("archive_hash=" + archive_hash, file=out)
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    check(*sys.argv[1:])

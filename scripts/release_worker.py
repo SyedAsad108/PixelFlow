@@ -18,6 +18,13 @@ REGION = "ap-south-1"
 CLUSTER = "pixelflow-dev"
 SERVICE = CLUSTER + "-worker"
 DIGEST = r"sha256:[a-f0-9]{64}"
+PROBE = {
+    "command": ["CMD", "python", "-m", "worker.health"],
+    "interval": 30,
+    "timeout": 5,
+    "retries": 3,
+    "startPeriod": 60,
+}
 READ_ONLY = {
     "taskDefinitionArn",
     "revision",
@@ -56,6 +63,10 @@ def revision(document, image):
         and worker["essential"]
         and worker["readonlyRootFilesystem"]
         and worker["user"] == "10001:10001"
+        and worker["stopTimeout"] == 90
+        and not worker.get("command")
+        and not worker.get("entryPoint")
+        and not worker["linuxParameters"]["capabilities"].get("add")
         and "ALL" in worker["linuxParameters"]["capabilities"]["drop"]
         and not worker.get("privileged")
         and worker["logConfiguration"]["logDriver"] == "awslogs"
@@ -66,9 +77,14 @@ def revision(document, image):
         "Unexpected task configuration",
     )
     worker["image"] = image
+    worker["healthCheck"] = copy.deepcopy(PROBE)
+    if "ENABLE_LIVENESS" not in env:
+        worker["environment"].append({"name": "ENABLE_LIVENESS", "value": "true"})
     for entry in worker["environment"]:
         if entry["name"] == "MAX_IMAGE_BYTES":
             entry["value"] = "26214400"
+        if entry["name"] == "ENABLE_LIVENESS":
+            entry["value"] = "true"
     return task
 
 
@@ -85,6 +101,11 @@ def same_registration(expected, document):
     (worker,) = actual["containerDefinitions"]
     env = {e["name"]: e["value"] for e in worker["environment"]}
     require(env["MAX_IMAGE_BYTES"] == "26214400", "Registered revision lost the 25 MiB limit")
+    # Check the raw response before revision() could repair a missing probe.
+    require(
+        env.get("ENABLE_LIVENESS") == "true" and worker.get("healthCheck") == PROBE,
+        "Registered revision has a missing or altered health check",
+    )
     require(
         normalized(revision(document, worker["image"])) == normalized(expected),
         "Revision differs from approved configuration",
@@ -253,7 +274,7 @@ def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
         update(ecs, new)
         ids = verify(ecs, candidate, logs=logs)
         if logs is not None:
-            # The original task definition has no health probe. Detect early replacement as well.
+            # Detect early replacement after the first healthy observation.
             time.sleep(30)
             require(ids == verify(ecs, candidate, timeout=0, logs=logs), "Worker replaced during observation")
         require(not rehearse, "Controlled verifier failure after a successful rollout")

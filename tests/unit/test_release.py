@@ -57,7 +57,8 @@ def test_registration_preserves_runtime_and_tags():
     validate_parameters(payload, model.input_shape)
     assert payload["tags"] == DOC["tags"]
     (worker,) = payload["containerDefinitions"]
-    assert "healthCheck" not in worker
+    assert worker.pop("healthCheck") == r.PROBE
+    assert worker["environment"].pop() == {"name": "ENABLE_LIVENESS", "value": "true"}
     assert worker["environment"][0]["value"] == "26214400"
     worker["environment"][0]["value"] = "10485760"
     assert worker["image"] == IMAGE
@@ -67,11 +68,33 @@ def test_registration_preserves_runtime_and_tags():
         assert payload[field] == OLD[field]
 
 
-def test_existing_healthcheck_is_preserved():
+def test_existing_healthcheck_is_upgraded():
     source = deepcopy(NEW)
     source["containerDefinitions"][0]["healthCheck"] = {"interval": 45, "command": ["CMD", "probe"]}
     result = r.revision({"taskDefinition": source}, IMAGE)
-    assert result["containerDefinitions"] == source["containerDefinitions"]
+    assert result["containerDefinitions"] == NEW["containerDefinitions"]
+
+
+@pytest.mark.parametrize("field", ["missing", "command", "disabled", "duplicate", "role", "root", "write"])
+def test_candidate_must_have_real_probe_and_safe_configuration(field):
+    candidate = deepcopy(NEW)
+    worker = candidate["containerDefinitions"][0]
+    if field == "missing":
+        del worker["healthCheck"]
+    elif field == "command":
+        worker["healthCheck"]["command"] = ["CMD", "true"]
+    elif field == "disabled":
+        worker["environment"][-1]["value"] = "false"
+    elif field == "duplicate":
+        worker["environment"].append(worker["environment"][-1])
+    elif field == "role":
+        candidate["taskRoleArn"] = "different"
+    elif field == "root":
+        worker["user"] = "0"
+    else:
+        worker["readonlyRootFilesystem"] = False
+    with pytest.raises(RuntimeError):
+        r.same_registration(r.revision(DOC, IMAGE), {"taskDefinition": candidate, "tags": DOC["tags"]})
 
 
 @pytest.mark.parametrize("value", ["31457280", "", "0"])
@@ -264,7 +287,9 @@ def test_registered_drift_rejected():
     for name, change in [("stopTimeout", 10), ("image", "repo@wrong"), ("portMappings", [{}])]:
         candidate = deepcopy(NEW)
         candidate["containerDefinitions"][0][name] = change
-        with pytest.raises(RuntimeError, match="differs"):
+        with pytest.raises(
+            RuntimeError, match="Unexpected task configuration" if name == "stopTimeout" else "differs"
+        ):
             r.same_registration(request, {"taskDefinition": candidate, "tags": DOC["tags"]})
     with pytest.raises(RuntimeError, match="lost"):
         r.same_registration(request, DOC)
