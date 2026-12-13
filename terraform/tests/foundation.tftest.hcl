@@ -462,7 +462,7 @@ run "reject_different_workflow_commit" {
 run "release_scope" {
   variables {
     enable_worker_release = true
-    release_workflow_sha  = "63da0212e6a699823aa2c832c95107c9da354985"
+    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
   }
   assert {
     condition = (
@@ -482,7 +482,7 @@ run "release_scope" {
             "token.actions.githubusercontent.com:environment"         = "worker-production"
             "token.actions.githubusercontent.com:repository_id"       = "1494242301"
             "token.actions.githubusercontent.com:repository_owner_id" = "181968760"
-            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@63da0212e6a699823aa2c832c95107c9da354985"
+            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@089a02d14f71fbec2bfb19530088c92d6003fe72"
           } }
         }]
       ])
@@ -523,7 +523,7 @@ run "reject_demo" {
   variables {
     environment           = "demo"
     enable_worker_release = true
-    release_workflow_sha  = "63da0212e6a699823aa2c832c95107c9da354985"
+    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
   }
   expect_failures = [var.enable_worker_release]
 }

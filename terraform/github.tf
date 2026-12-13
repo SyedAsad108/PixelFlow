@@ -15,7 +15,7 @@ variable "release_workflow_sha" {
   type        = string
   default     = ""
   validation {
-    condition     = !var.enable_worker_release || var.release_workflow_sha == "63da0212e6a699823aa2c832c95107c9da354985"
+    condition     = !var.enable_worker_release || var.release_workflow_sha == "089a02d14f71fbec2bfb19530088c92d6003fe72"
     error_message = "Release federation requires the exact reusable workflow commit pinned by deploy.yml."
   }
 }

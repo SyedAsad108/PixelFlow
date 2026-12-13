@@ -61,7 +61,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-publish.yml@63da0212e6a699823aa2c832c95107c9da354985
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-publish.yml@089a02d14f71fbec2bfb19530088c92d6003fe72
 
   register:
     needs: checks
@@ -70,7 +70,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-register.yml@63da0212e6a699823aa2c832c95107c9da354985
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-register.yml@089a02d14f71fbec2bfb19530088c92d6003fe72
 
   deploy:
     needs: checks
@@ -79,4 +79,4 @@ jobs:
       contents: read
       actions: read
       id-token: write
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-deploy.yml@63da0212e6a699823aa2c832c95107c9da354985
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-deploy.yml@089a02d14f71fbec2bfb19530088c92d6003fe72
