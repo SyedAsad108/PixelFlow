@@ -8,6 +8,51 @@ export type Ticket = Model["Ticket"];
 export type Descriptor = Model["File"];
 export type Page = Model["Page"];
 export type Batch = Model["Progress"];
+export type WorkspaceSummary = Model["WorkspaceSummary"];
+export interface TransferResult {
+  tickets: Ticket[];
+  batchId: string;
+  uploadedIds: string[];
+  failedIds: string[];
+  failures: { index: number; imageId: string; message: string }[];
+}
+export function emptyWorkspaceSummary(): WorkspaceSummary {
+  return {
+    total: 0,
+    uploaded: 0,
+    awaitingUpload: 0,
+    queued: 0,
+    processing: 0,
+    completed: 0,
+    failed: 0,
+    remaining: 0,
+  };
+}
+export function emptyBatch(batchId = "", total = 0): Batch {
+  return {
+    batchId,
+    total,
+    accepted: 0,
+    uploaded: 0,
+    awaitingUpload: total,
+    queued: 0,
+    processing: 0,
+    completed: 0,
+    failed: 0,
+    remaining: total,
+    notIndexed: 0,
+    completionPercent: 0,
+    counts: {
+      PENDING: 0,
+      PROCESSING: 0,
+      RETRYING: 0,
+      COMPLETED: 0,
+      FAILED: 0,
+      EXPIRED: 0,
+      UPLOAD_FAILED: 0,
+    },
+  };
+}
 export type Health = Model["Health"];
 export type ScalingEvent = Metrics["scalingEvents"][number];
 export type LiveSample = {

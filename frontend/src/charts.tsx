@@ -19,12 +19,14 @@ import {
 import {
   active,
   failed,
+  short,
   stamp,
   time,
   type ImageJob,
   type LiveSample,
   type Metrics,
   type Series,
+  type WorkspaceSummary,
 } from "./types";
 
 function curve(values: number[], max: number, width: number, height: number) {
@@ -566,24 +568,38 @@ export function TelemetryStatusBar({
 
 export function LivePipelineFour({
   metrics: m,
+  batchId = "",
+  selectedCount = 0,
   batchUploaded,
+  uploadingCount = 0,
+  acceptedCount = 0,
+  batchQueued = 0,
   batchTotal,
   transferPercent,
   transferBusy,
   completed,
   failedCount,
   processing,
+  remaining = 0,
+  workspace,
   admitted,
   stale,
 }: {
   metrics?: Metrics;
+  batchId?: string;
+  selectedCount?: number;
   batchUploaded: number;
+  uploadingCount?: number;
+  acceptedCount?: number;
+  batchQueued?: number;
   batchTotal: number;
   transferPercent: number;
   transferBusy: boolean;
   completed: number;
   failedCount: number;
   processing: number;
+  remaining?: number;
+  workspace?: WorkspaceSummary;
   admitted: boolean;
   stale: boolean;
 }) {
@@ -607,6 +623,8 @@ export function LivePipelineFour({
         : latestScale
           ? latestScale.description
           : "Steady at baseline";
+  const selectedTotal = Math.max(selectedCount, batchTotal);
+  const resultsDenominator = Math.max(selectedCount, acceptedCount, batchTotal);
 
   const cards = [
     {
@@ -614,12 +632,24 @@ export function LivePipelineFour({
       title: "1. Upload",
       subtitle: "Browser → S3 presigned upload",
       icon: HardDrive,
-      active: transferBusy || batchUploaded > 0,
-      glow: transferBusy ? "glow-purple" : batchUploaded > 0 ? "glow-blue" : "",
-      primary: `${batchUploaded}${batchTotal > 0 ? ` / ${batchTotal}` : ""}`,
-      unit: "Uploaded images",
+      active: transferBusy || batchUploaded > 0 || uploadingCount > 0,
+      glow: transferBusy
+        ? "glow-purple"
+        : batchUploaded > 0
+          ? "glow-blue"
+          : "",
+      primary: `${batchUploaded.toLocaleString()}${selectedTotal > 0 ? ` / ${selectedTotal.toLocaleString()}` : ""}`,
+      unit: "Uploaded to S3 / Selected",
       rows: [
-        ["Transfer progress", batchTotal > 0 ? `${transferPercent}% sent` : "Ready"],
+        [
+          "Uploads in progress",
+          uploadingCount > 0
+            ? `${uploadingCount.toLocaleString()} (${transferPercent}%)`
+            : batchTotal > 0
+              ? `${transferPercent}% sent`
+              : "Ready",
+        ],
+        ["Accepted in pipeline", acceptedCount.toLocaleString()],
         ["Upload admission", admitted ? "Open" : "Paused"],
       ],
     },
@@ -628,13 +658,18 @@ export function LivePipelineFour({
       title: "2. SQS Queue",
       subtitle: "Decoupled job buffering",
       icon: Layers3,
-      active: waiting > 0 || inFlight > 0,
-      glow: !m ? "" : dlq > 0 && (waiting > 0 || inFlight > 0) ? "glow-blue" : waiting > 0 || inFlight > 0 ? "glow-blue" : "",
-      primary: m && !stale ? String(waiting) : m ? String(waiting) : "—",
-      unit: "Messages waiting",
+      active: waiting > 0 || inFlight > 0 || batchQueued > 0,
+      glow: !m
+        ? ""
+        : waiting > 0 || inFlight > 0 || batchQueued > 0
+          ? "glow-blue"
+          : "",
+      primary: m ? waiting.toLocaleString() : "—",
+      unit: "Messages waiting (SQS)",
       rows: [
-        ["Messages in progress", m ? String(inFlight) : "—"],
-        ["DLQ count", m ? String(dlq) : "—"],
+        ["Messages in flight", m ? inFlight.toLocaleString() : "—"],
+        ["Batch queued pickup", batchQueued.toLocaleString()],
+        ["DLQ count", m ? dlq.toLocaleString() : "—"],
       ],
     },
     {
@@ -658,16 +693,21 @@ export function LivePipelineFour({
     {
       id: "results",
       title: "4. Results",
-      subtitle: "Thumbnails & DynamoDB state",
+      subtitle: "Current batch thumbnails & state",
       icon: ImageIcon,
       active: completed > 0 || processing > 0,
-      glow: completed > 0 && processing === 0 ? "glow-blue" : processing > 0 ? "glow-purple" : "",
-      primary: String(completed),
-      unit: "Successfully processed",
+      glow:
+        completed > 0 && remaining === 0 && processing === 0
+          ? "glow-blue"
+          : processing > 0 || remaining > 0
+            ? "glow-purple"
+            : "",
+      primary: `${completed.toLocaleString()}${resultsDenominator > 0 ? ` / ${resultsDenominator.toLocaleString()}` : ""}`,
+      unit: "Successfully processed (batch)",
       rows: [
-        ["Failed images", String(failedCount)],
-        ["Thumbnails stored", String(completed)],
-        ["Processing", String(processing)],
+        ["Processing", processing.toLocaleString()],
+        ["Failed images", failedCount.toLocaleString()],
+        ["Remaining", remaining.toLocaleString()],
       ],
     },
   ];
@@ -727,6 +767,106 @@ export function LivePipelineFour({
           </Fragment>
         ))}
       </div>
+
+      <div className="batch-scope-grid">
+        <div
+          className="card pad scope-panel"
+          aria-label="Current batch metrics"
+        >
+          <div className="scope-head">
+            <div>
+              <h3>Current batch</h3>
+              <p className="muted">
+                {batchId
+                  ? `Batch ${short(batchId)} · Reconciled with DynamoDB & SQS`
+                  : "Select images to start a tracked batch"}
+              </p>
+            </div>
+            <span className="scope-badge active">Current Batch Only</span>
+          </div>
+          <div className="scope-metrics-grid">
+            <div className="scope-cell">
+              <span>Selected</span>
+              <strong>{selectedCount.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Uploaded to S3</span>
+              <strong>{batchUploaded.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Uploading</span>
+              <strong>{uploadingCount.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Accepted</span>
+              <strong>{acceptedCount.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Batch queued</span>
+              <strong>{batchQueued.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Waiting in SQS</span>
+              <strong>{m ? waiting.toLocaleString() : "—"}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>In flight (SQS)</span>
+              <strong>{m ? inFlight.toLocaleString() : "—"}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Processing</span>
+              <strong>{processing.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell tone-green">
+              <span>Completed</span>
+              <strong>{completed.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell tone-red">
+              <span>Failed</span>
+              <strong>{failedCount.toLocaleString()}</strong>
+            </div>
+            <div className="scope-cell">
+              <span>Remaining</span>
+              <strong>{remaining.toLocaleString()}</strong>
+            </div>
+          </div>
+        </div>
+
+        {workspace && (
+          <div
+            className="card pad scope-panel"
+            aria-label="Overall workspace totals"
+          >
+            <div className="scope-head">
+              <div>
+                <h3>Overall workspace</h3>
+                <p className="muted">
+                  Historical totals across all workspace batches
+                </p>
+              </div>
+              <span className="scope-badge muted">Lifetime Totals</span>
+            </div>
+            <div className="scope-metrics-grid workspace-four">
+              <div className="scope-cell">
+                <span>Total uploaded</span>
+                <strong>{workspace.uploaded.toLocaleString()}</strong>
+              </div>
+              <div className="scope-cell">
+                <span>Currently processing</span>
+                <strong>{workspace.processing.toLocaleString()}</strong>
+              </div>
+              <div className="scope-cell tone-green">
+                <span>Successfully processed</span>
+                <strong>{workspace.completed.toLocaleString()}</strong>
+              </div>
+              <div className="scope-cell tone-red">
+                <span>Total failed</span>
+                <strong>{workspace.failed.toLocaleString()}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
@@ -750,6 +890,14 @@ export function ScalingEventsCard({
           </p>
         </div>
         <span className="dash-bounds">Bounds {boundsLabel}</span>
+      </div>
+      <div className="scale-policy-note" aria-label="Autoscaling policy details">
+        <div>
+          <strong>Scale-out rule:</strong> SQS visible &ge; 51 (60s Maximum) &rarr; +1 (51&ndash;200), +2 (201&ndash;500), +4 (&gt;500) · 60s cooldown
+        </div>
+        <div>
+          <strong>Scale-in rule:</strong> SQS visible = 0 for 3 &times; 60s &rarr; &minus;1 task · CloudWatch SQS lag ~60&ndash;120s + ~30s Fargate pull
+        </div>
       </div>
       {m.scalingEvents.length > 0 ? (
         <div className="scale-list">
@@ -1014,6 +1162,7 @@ export function LiveDualGraph({
 export function Monitoring({
   metrics: m,
   jobs = [],
+  workspace,
   liveHistory = [],
   admitted = true,
   lastUpdated,
@@ -1027,6 +1176,7 @@ export function Monitoring({
 }: {
   metrics: Metrics;
   jobs?: ImageJob[];
+  workspace?: WorkspaceSummary;
   liveHistory?: LiveSample[];
   admitted?: boolean;
   lastUpdated?: string;
@@ -1042,10 +1192,12 @@ export function Monitoring({
   const cpu = latestValue(s.cpuPercent);
   const memory = latestValue(s.memoryPercent);
   const oldest = latestValue(s.oldestSeconds);
-  const processing = jobs.filter(active).length;
-  const completed = jobs.filter((j) => j.status === "COMPLETED").length;
-  const failedCount = jobs.filter(failed).length;
-  const uploaded = jobs.length;
+  const processing = workspace ? workspace.processing : jobs.filter(active).length;
+  const completed = workspace
+    ? workspace.completed
+    : jobs.filter((j) => j.status === "COMPLETED").length;
+  const failedCount = workspace ? workspace.failed : jobs.filter(failed).length;
+  const uploaded = workspace ? workspace.uploaded : jobs.length;
   const cwStale = [
     s.cpuPercent.state,
     s.memoryPercent.state,

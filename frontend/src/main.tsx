@@ -37,11 +37,13 @@ import {
 } from "./adapter";
 import {
   active,
+  emptyWorkspaceSummary,
   failed,
   type Batch,
   type ImageJob,
   type LiveSample,
   type Metrics,
+  type WorkspaceSummary,
 } from "./types";
 import { Graph, Monitoring, Pipeline, Spark } from "./charts";
 import { Batches, Detail, Dialog, Gallery, Recent } from "./images";
@@ -87,21 +89,60 @@ const pages = [
     sub: "Compare single-worker, automatic and fixed-capacity runs.",
   },
 ];
+function summarizeJobs(rows: ImageJob[]): WorkspaceSummary {
+  let uploaded = 0;
+  let awaitingUpload = 0;
+  let queued = 0;
+  let processing = 0;
+  let completed = 0;
+  let fail = 0;
+  for (const j of rows) {
+    if (
+      j.uploadedAt ||
+      j.status === "PROCESSING" ||
+      j.status === "RETRYING" ||
+      j.status === "COMPLETED" ||
+      j.status === "FAILED"
+    ) {
+      uploaded++;
+      if (j.status === "PENDING") queued++;
+    } else if (j.status === "PENDING") {
+      awaitingUpload++;
+    }
+    if (j.status === "COMPLETED") completed++;
+    if (failed(j)) fail++;
+    if (active(j)) processing++;
+  }
+  return {
+    total: rows.length,
+    uploaded,
+    awaitingUpload,
+    queued,
+    processing,
+    completed,
+    failed: fail,
+    remaining: Math.max(0, rows.length - completed - fail),
+  };
+}
+
 function Overview({
   jobs,
+  workspace,
   metrics,
   open,
 }: {
   jobs: ImageJob[];
+  workspace: WorkspaceSummary;
   metrics?: Metrics;
   open: (j: ImageJob) => void;
 }) {
-  const finished = jobs.filter((j) => j.status === "COMPLETED").length,
-    errors = jobs.filter(failed).length;
+  const finished = workspace.completed || jobs.filter((j) => j.status === "COMPLETED").length,
+    errors = workspace.failed || jobs.filter(failed).length,
+    totalImages = workspace.total || jobs.length;
   const cards = [
     {
       label: "Total images",
-      value: jobs.length,
+      value: totalImages,
       icon: Images,
       tone: "purple",
       trend: [1, 3, 2, 6, 4, 8, 7, 11, 9, 13, 16],
@@ -185,6 +226,9 @@ function App() {
     [paused, pause] = useState(false);
   const [id, choose] = useState(""),
     [jobs, setJobs] = useState<ImageJob[]>([]),
+    [workspace, setWorkspace] = useState<WorkspaceSummary>(
+      emptyWorkspaceSummary(),
+    ),
     [metrics, setMetrics] = useState<Metrics>(),
     [liveHistory, setLiveHistory] = useState<LiveSample[]>([]),
     [metricsError, setMetricsError] = useState(""),
@@ -204,12 +248,13 @@ function App() {
   const page = pages.find((p) => p.id === slug) ?? pages[0];
   const category = pages.indexOf(page) < 3 ? "Workspace" : "Operations";
   const selected = jobs.find((j) => j.imageId === id);
-  const errors = jobs.filter(failed).length;
+  const errors = workspace.failed || jobs.filter(failed).length;
   const open = (j: ImageJob) => choose(j.imageId);
   const version = useRef(0);
   const telemetryInFlight = useRef(false);
   const lastJobsSyncAt = useRef(0);
   const liveViewActive = page.id === "monitoring" || page.id === "upload";
+  const needFullCatalog = !live || page.id === "gallery" || page.id === "failures";
 
   const applyMetricsSnapshot = useCallback(
     (m: Metrics, receivedMs: number) => {
@@ -255,8 +300,19 @@ function App() {
           manual ||
           liveViewActive ||
           Date.now() - lastMetrics.current.at >= 60000;
-        const [rows, mRes, h] = await Promise.all([
-          collect(client),
+        const [catalogRes, mRes, h] = await Promise.all([
+          needFullCatalog
+            ? Promise.all([client.list(false), collect(client)]).then(
+                ([firstPage, allRows]) => ({
+                  rows: allRows,
+                  summary: firstPage.workspace ?? summarizeJobs(allRows),
+                }),
+              )
+            : client.list(false).then((firstPage) => ({
+                rows: firstPage.items,
+                summary:
+                  firstPage.workspace ?? summarizeJobs(firstPage.items),
+              })),
           fetchMetrics
             ? client
                 .metrics()
@@ -271,7 +327,8 @@ function App() {
         ]);
         if (current !== version.current) return;
         lastJobsSyncAt.current = Date.now();
-        setJobs(rows);
+        setJobs(catalogRes.rows);
+        setWorkspace(catalogRes.summary);
         setLoaded(true);
         if (mRes.ok) {
           applyMetricsSnapshot(mRes.data, Date.now());
@@ -286,7 +343,7 @@ function App() {
         }
         allow(h.admission === "open");
         warn("");
-        if (!live && rows.some(active))
+        if (!live && catalogRes.rows.some(active))
           void resume(load).catch(() =>
             warn("Processing stopped. Check local storage and refresh."),
           );
@@ -303,7 +360,7 @@ function App() {
         if (manual) setTimeout(() => setLoading(false), 500);
       }
     },
-    [applyMetricsSnapshot, feed, liveViewActive],
+    [applyMetricsSnapshot, feed, liveViewActive, needFullCatalog],
   );
 
   // Dedicated single-flight telemetry poller decoupled from slow gallery pagination
@@ -340,11 +397,20 @@ function App() {
       }
       if (nowMs - lastJobsSyncAt.current >= 15000) {
         lastJobsSyncAt.current = nowMs;
-        void collect(client)
-          .then((rows) => {
-            setJobs(rows);
+        void client
+          .list(false)
+          .then((firstPage) => {
+            if (firstPage.workspace) setWorkspace(firstPage.workspace);
+            if (!live) {
+              return collect(client).then((rows) => {
+                setJobs(rows);
+                setLoaded(true);
+                if (rows.some(active)) void resume(() => void refresh());
+              });
+            }
+            setJobs((prev) => (prev.length <= 50 ? firstPage.items : prev));
             setLoaded(true);
-            if (!live && rows.some(active)) void resume(() => void refresh());
+            return undefined;
           })
           .catch(() => undefined);
       }
@@ -576,6 +642,7 @@ function App() {
               {page.id === "overview" && (
                 <Overview
                   jobs={jobs}
+                  workspace={workspace}
                   metrics={feed === "denied" ? undefined : metrics}
                   open={open}
                 />
@@ -588,9 +655,14 @@ function App() {
                   open={open}
                   visible={page.id === "upload"}
                   metrics={feed === "denied" ? undefined : metrics}
+                  workspace={workspace}
                   liveHistory={liveHistory}
                   batchProgress={batchProgress}
-                  onBatchChange={setActiveBatch}
+                  onBatchChange={(idValue) => {
+                    setActiveBatch(idValue);
+                    if (!idValue) setBatchProgress(undefined);
+                  }}
+                  onBatchProgress={(progress) => setBatchProgress(progress)}
                   lastUpdated={metricsUpdatedAt || metrics?.observedAt}
                   staleSeconds={staleSeconds}
                   pollSeconds={pollSeconds}
@@ -626,6 +698,7 @@ function App() {
                   <Monitoring
                     metrics={metrics}
                     jobs={jobs}
+                    workspace={workspace}
                     liveHistory={liveHistory}
                     admitted={admission && !paused}
                     lastUpdated={metricsUpdatedAt || metrics.observedAt}

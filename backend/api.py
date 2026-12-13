@@ -11,7 +11,18 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from .contracts import BATCH, IMAGE, Cursors, Problem, actor, parse_body, public_job, require, validate_files
+from .contracts import (
+    BATCH,
+    IMAGE,
+    Cursors,
+    Problem,
+    actor,
+    parse_body,
+    public_job,
+    require,
+    validate_confirm,
+    validate_files,
+)
 from .jobs import Jobs
 from .monitoring import Monitoring
 from .signing import Transfers
@@ -20,7 +31,12 @@ SINGLE = {"POST /images/upload-url", "POST /uploads"}
 UPLOADS = SINGLE | {"POST /uploads/batch"}
 LISTS = {"GET /images", "GET /failures"}
 DETAIL = {"GET /images/{imageId}", "GET /images/{imageId}/thumbnail"}
-ROUTES = UPLOADS | LISTS | DETAIL | {"GET /health", "GET /metrics", "GET /batches/{batchId}"}
+ROUTES = (
+    UPLOADS
+    | LISTS
+    | DETAIL
+    | {"GET /health", "GET /metrics", "GET /batches/{batchId}", "POST /batches/{batchId}"}
+)
 LOG = logging.getLogger("pixelflow.api")
 
 
@@ -83,6 +99,12 @@ class Api:
             signed = [self.transfers.upload(row, self.clock()) for row in rows]
             payload = {"batchId": rows[0]["batchId"], "items": signed} if batch else signed[0]
             return response(201 if created else 200, payload)
+        if route == "POST /batches/{batchId}":
+            _, data = parse_body(event)
+            uploaded_ids, failed_ids = validate_confirm(data)
+            group = (event.get("pathParameters") or {}).get("batchId")
+            require(isinstance(group, str) and BATCH.fullmatch(group), 404, "NOT_FOUND")
+            return response(200, self.jobs.confirm(owner, group, uploaded_ids, failed_ids, now))
         require(not event.get("body"))
         if route in LISTS:
             return response(200, self.jobs.gallery(owner, route.split()[1], params, now))

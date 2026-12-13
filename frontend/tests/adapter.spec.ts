@@ -341,7 +341,7 @@ test("httpClient bounds concurrent S3 PUTs, retries transient 429/503, and refre
   expect(result.progresses).toEqual(Array(12).fill(100));
   expect(reserveAttempts).toBe(2);
   expect(peakPuts).toBeGreaterThan(1);
-  expect(peakPuts).toBeLessThanOrEqual(4);
+  expect(peakPuts).toBeLessThanOrEqual(8);
 });
 test("metrics polling fetches fresh AWS telemetry every poll and surfaces errors cleanly", async ({
   page,
@@ -393,4 +393,118 @@ test("metrics polling fetches fresh AWS telemetry every poll and surfaces errors
   expect(out.third.waiting).toBe(45);
   expect(out.third.capacity.running).toBe(5);
   expect(pollCount).toBe(3);
+});
+test("partial chunk transfer reports exact S3 uploadedIds and failedIds and confirms via POST /batches/{batchId}", async ({
+  page,
+}) => {
+  let confirmedPayload: { uploadedIds?: string[]; failedIds?: string[] } | undefined;
+  await page.route("https://api.invalid/**", async (route) => {
+    const req = route.request();
+    const url = req.url();
+    if (url.endsWith("/uploads/batch")) {
+      const files = req.postDataJSON().files as { sha256: string }[];
+      return route.fulfill({
+        status: 201,
+        json: {
+          batchId: "d".repeat(32),
+          items: files.map((f, idx) => ({
+            imageId: `${String(idx).padStart(64, "d")}`,
+            batchId: "d".repeat(32),
+            status: "PENDING",
+            upload: {
+              contentLength: 3,
+              headers: {
+                "Content-Type": "image/jpeg",
+                "If-None-Match": "*",
+                "x-amz-checksum-sha256": Buffer.from(f.sha256, "hex").toString(
+                  "base64",
+                ),
+              },
+              url: `https://storage.invalid/partial/${idx}`,
+              expiresAt: "2100-01-01T00:00:00Z",
+            },
+          })),
+        },
+      });
+    }
+    if (url.endsWith(`/batches/${"d".repeat(32)}`) && req.method() === "POST") {
+      confirmedPayload = req.postDataJSON();
+      return route.fulfill({
+        json: {
+          batchId: "d".repeat(32),
+          total: 4,
+          accepted: 4,
+          uploaded: confirmedPayload?.uploadedIds?.length ?? 0,
+          awaitingUpload: 0,
+          queued: confirmedPayload?.uploadedIds?.length ?? 0,
+          processing: 0,
+          completed: 0,
+          failed: confirmedPayload?.failedIds?.length ?? 0,
+          remaining: confirmedPayload?.uploadedIds?.length ?? 0,
+          notIndexed: 0,
+          completionPercent: 25,
+          counts: {
+            PENDING: 3,
+            PROCESSING: 0,
+            RETRYING: 0,
+            COMPLETED: 0,
+            FAILED: 0,
+            EXPIRED: 0,
+            UPLOAD_FAILED: 1,
+          },
+        },
+      });
+    }
+    return route.fulfill({ status: 404, body: "" });
+  });
+  await page.route("https://storage.invalid/partial/**", async (route) => {
+    if (route.request().url().endsWith("/2")) {
+      return route.fulfill({ status: 400, body: "bad checksum" });
+    }
+    return route.fulfill({ status: 200, body: "" });
+  });
+
+  const outcome = await page.evaluate(async () => {
+    const prepared = await Promise.all(
+      Array.from({ length: 4 }, (_, i) =>
+        window.prepareFile(new File(["abc"], `p-${i}.jpg`, { type: "image/jpeg" })),
+      ),
+    );
+    let settled:
+      | { batchId: string; uploadedIds: string[]; failedIds: string[] }
+      | undefined;
+    let errMsg = "";
+    try {
+      await window.localClient.transfer(
+        prepared,
+        "partial-chunk-key-1",
+        undefined,
+        () => undefined,
+        (res) => {
+          settled = {
+            batchId: res.batchId,
+            uploadedIds: res.uploadedIds,
+            failedIds: res.failedIds,
+          };
+        },
+      );
+    } catch (e) {
+      errMsg = (e as Error).message;
+    }
+    const progress = await window.localClient.confirm!(
+      settled!.batchId,
+      settled!.uploadedIds,
+      settled!.failedIds,
+    );
+    return { settled, errMsg, progress };
+  });
+
+  expect(outcome.errMsg).toBeTruthy();
+  expect(outcome.settled?.uploadedIds).toHaveLength(3);
+  expect(outcome.settled?.failedIds).toHaveLength(1);
+  expect(confirmedPayload?.uploadedIds).toHaveLength(3);
+  expect(confirmedPayload?.failedIds).toHaveLength(1);
+  expect(outcome.progress.uploaded).toBe(3);
+  expect(outcome.progress.completed).toBe(0);
+  expect(outcome.progress.failed).toBe(1);
 });

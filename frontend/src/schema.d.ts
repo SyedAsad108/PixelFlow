@@ -109,7 +109,7 @@ export interface paths {
         };
         get: operations["getProgress"];
         put?: never;
-        post?: never;
+        post: operations["confirmBatchUploads"];
         delete?: never;
         options?: never;
         head?: never;
@@ -188,6 +188,10 @@ export interface components {
             batchId?: components["schemas"]["BatchId"];
             files: components["schemas"]["File"][];
         };
+        ConfirmBatch: {
+            uploadedIds?: components["schemas"]["ImageId"][];
+            failedIds?: components["schemas"]["ImageId"][];
+        };
         Ticket: {
             imageId: components["schemas"]["ImageId"];
             batchId: components["schemas"]["BatchId"];
@@ -240,14 +244,33 @@ export interface components {
             completedAt?: components["schemas"]["Instant"];
             failedAt?: components["schemas"]["Instant"];
         };
+        WorkspaceSummary: {
+            total: components["schemas"]["Count"];
+            uploaded: components["schemas"]["Count"];
+            awaitingUpload: components["schemas"]["Count"];
+            queued: components["schemas"]["Count"];
+            processing: components["schemas"]["Count"];
+            completed: components["schemas"]["Count"];
+            failed: components["schemas"]["Count"];
+            remaining: components["schemas"]["Count"];
+        };
         Page: {
             items: components["schemas"]["Job"][];
             /** @description Continue until null even for an empty filtered page. */
             nextCursor: string | null;
+            workspace?: components["schemas"]["WorkspaceSummary"];
         };
         Progress: {
             batchId: components["schemas"]["BatchId"];
             total: number;
+            accepted: number;
+            uploaded: components["schemas"]["Count"];
+            awaitingUpload: components["schemas"]["Count"];
+            queued: components["schemas"]["Count"];
+            processing: components["schemas"]["Count"];
+            completed: components["schemas"]["Count"];
+            failed: components["schemas"]["Count"];
+            remaining: components["schemas"]["Count"];
             notIndexed: components["schemas"]["Count"];
             completionPercent: number;
             counts: {
@@ -512,6 +535,36 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Progress"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    confirmBatchUploads: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description New random identifier per logical request. Reuse only with the identical chunk. */
+                "Idempotency-Key": components["parameters"]["RequestKey"];
+            };
+            path: {
+                batchId: components["parameters"]["BatchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmBatch"];
+            };
+        };
+        responses: {
+            /** @description Reconciled batch progress after S3 transfer confirmation */
             200: {
                 headers: {
                     [name: string]: unknown;

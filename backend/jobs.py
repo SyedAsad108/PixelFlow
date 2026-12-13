@@ -11,7 +11,7 @@ from worker.storage_service import image_id
 
 from .contracts import STATUSES, Problem, digest, iso, public_job, require
 
-MAX_BATCH = 1000
+MAX_BATCH = 10000
 UPLOAD_WINDOW = 3600
 
 
@@ -140,6 +140,100 @@ class Jobs:
             raise
         return rows, True
 
+    def confirm(self, owner, batch, uploaded_ids, failed_ids, now):
+        self.owned(owner, "batch:" + batch)
+        at = iso(now)
+        if uploaded_ids:
+            items = [
+                {
+                    "Update": {
+                        "TableName": self.table,
+                        "Key": encode({"imageId": identity}),
+                        "UpdateExpression": "SET uploadedAt = if_not_exists(uploadedAt, :at)",
+                        "ConditionExpression": "ownerId = :owner AND batchId = :batch AND attribute_exists(imageId)",
+                        "ExpressionAttributeValues": encode({":at": at, ":owner": owner, ":batch": batch}),
+                    }
+                }
+                for identity in uploaded_ids
+            ]
+            try:
+                self.db.transact_write_items(TransactItems=items)
+            except ClientError as error:
+                if error.response["Error"]["Code"] != "TransactionCanceledException":
+                    raise
+                for identity in uploaded_ids:
+                    row = self.owned(owner, identity)
+                    require(row.get("batchId") == batch, 404, "NOT_FOUND")
+                raise
+        for identity in failed_ids:
+            try:
+                self.db.update_item(
+                    TableName=self.table,
+                    Key=encode({"imageId": identity}),
+                    UpdateExpression="SET #s = :failed, failedAt = if_not_exists(failedAt, :at), errorCode = if_not_exists(errorCode, :code)",
+                    ConditionExpression="ownerId = :owner AND batchId = :batch AND #s = :pending AND attribute_not_exists(uploadedAt)",
+                    ExpressionAttributeNames={"#s": "status"},
+                    ExpressionAttributeValues=encode(
+                        {
+                            ":owner": owner,
+                            ":batch": batch,
+                            ":pending": "PENDING",
+                            ":failed": "UPLOAD_FAILED",
+                            ":at": at,
+                            ":code": "UPLOAD_FAILED",
+                        }
+                    ),
+                )
+            except self.db.exceptions.ConditionalCheckFailedException:
+                row = self.owned(owner, identity)
+                require(row.get("batchId") == batch, 404, "NOT_FOUND")
+                # Allow idempotent replays when the item already failed upload, completed,
+                # or moved into processing/uploaded state via another path.
+        return self.progress(owner, batch)
+
+    @staticmethod
+    def _summarize(rows):
+        counts: Counter[str] = Counter()
+        uploaded = 0
+        queued = 0
+        awaiting = 0
+        for row in rows:
+            st = row["status"]
+            counts[st] += 1
+            if "uploadedAt" in row or st in ("PROCESSING", "RETRYING", "COMPLETED", "FAILED"):
+                uploaded += 1
+                if st == "PENDING":
+                    queued += 1
+            elif st == "PENDING":
+                awaiting += 1
+        completed = counts["COMPLETED"]
+        failed = counts["FAILED"] + counts["UPLOAD_FAILED"] + counts["EXPIRED"]
+        processing = counts["PROCESSING"] + counts["RETRYING"]
+        return counts, uploaded, awaiting, queued, processing, completed, failed
+
+    def workspace_summary(self, owner):
+        pages = self.db.get_paginator("query").paginate(
+            TableName=self.table,
+            IndexName="owner-created-index",
+            KeyConditionExpression="ownerId = :owner",
+            ExpressionAttributeValues=encode({":owner": owner}),
+            ProjectionExpression="#s, uploadedAt",
+            ExpressionAttributeNames={"#s": "status"},
+        )
+        rows = (decode(item) for page in pages for item in page["Items"])
+        counts, uploaded, awaiting, queued, processing, completed, failed = self._summarize(rows)
+        total = sum(counts.values())
+        return {
+            "total": total,
+            "uploaded": uploaded,
+            "awaitingUpload": awaiting,
+            "queued": queued,
+            "processing": processing,
+            "completed": completed,
+            "failed": failed,
+            "remaining": max(0, total - completed - failed),
+        }
+
     def gallery(self, owner, route, params, now):
         require(set(params) <= {"limit", "cursor"})
         limit = params.get("limit", "20")
@@ -166,32 +260,42 @@ class Jobs:
         cursor = None
         if page.get("LastEvaluatedKey"):
             cursor = self.cursors.pack(owner, route, page["LastEvaluatedKey"], now)
-        return {"items": items, "nextCursor": cursor}
+        out: dict[str, object] = {"items": items, "nextCursor": cursor}
+        if route == "/images" and "cursor" not in params:
+            out["workspace"] = self.workspace_summary(owner)
+        return out
 
     def progress(self, owner, batch):
         anchor = self.owned(owner, "batch:" + batch)
-        counts: Counter[str] = Counter()
         pages = self.db.get_paginator("query").paginate(
             TableName=self.table,
             IndexName="batchId-index",
             KeyConditionExpression="batchId = :batch",
             ExpressionAttributeValues=encode({":batch": batch}),
-            ProjectionExpression="ownerId, #s",
+            ProjectionExpression="ownerId, #s, uploadedAt",
             ExpressionAttributeNames={"#s": "status"},
         )
-        for page in pages:
-            for item in page["Items"]:
-                row = decode(item)
-                if row.get("ownerId") == owner:
-                    counts[row["status"]] += 1
+        rows = (
+            row for page in pages for item in page["Items"] if (row := decode(item)).get("ownerId") == owner
+        )
+        counts, uploaded, awaiting, queued, processing, completed, failed = self._summarize(rows)
         observed = sum(counts.values())
         # A simultaneous append can already be visible in the index.
         total = max(int(anchor["jobCount"]), observed)
-        terminal = sum(counts[k] for k in ("COMPLETED", "FAILED", "EXPIRED", "UPLOAD_FAILED"))
+        terminal = completed + failed
+        not_indexed = total - observed
         return {
             "batchId": batch,
             "total": total,
-            "notIndexed": total - observed,
+            "accepted": total,
+            "uploaded": uploaded,
+            "awaitingUpload": awaiting + not_indexed,
+            "queued": queued,
+            "processing": processing,
+            "completed": completed,
+            "failed": failed,
+            "remaining": max(0, total - terminal),
+            "notIndexed": not_indexed,
             "counts": {k: counts[k] for k in STATUSES},
             "completionPercent": round(100 * terminal / total, 2),
         }

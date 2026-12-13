@@ -316,10 +316,40 @@ function telemetry(): Metrics {
 export const demo: Client = {
   async list(failures, cursor) {
     const start = Number(cursor ?? 0);
-    const rows = (await jobs()).filter((j) => !failures || failed(j));
+    const all = await jobs();
+    const rows = all.filter((j) => !failures || failed(j));
+    const uploaded = all.filter(
+      (j) =>
+        Boolean(j.uploadedAt) ||
+        j.status === "PROCESSING" ||
+        j.status === "RETRYING" ||
+        j.status === "COMPLETED" ||
+        j.status === "FAILED",
+    ).length;
+    const processingCount = all.filter((j) => active(j)).length;
+    const completedCount = all.filter((j) => j.status === "COMPLETED").length;
+    const failedCount = all.filter((j) => failed(j)).length;
+    const awaitingCount = all.filter(
+      (j) => j.status === "PENDING" && !j.uploadedAt,
+    ).length;
+    const queuedCount = Math.max(0, all.filter((j) => j.status === "PENDING").length - awaitingCount);
     return {
       items: rows.slice(start, start + 10),
       nextCursor: rows.length > start + 10 ? String(start + 10) : null,
+      ...(!failures && !cursor
+        ? {
+            workspace: {
+              total: all.length,
+              uploaded,
+              awaitingUpload: awaitingCount,
+              queued: queuedCount,
+              processing: processingCount,
+              completed: completedCount,
+              failed: failedCount,
+              remaining: Math.max(0, all.length - completedCount - failedCount),
+            },
+          }
+        : {}),
     };
   },
   async detail(id) {
@@ -328,6 +358,27 @@ export const demo: Client = {
       fixtures.find((j) => j.imageId === id);
     if (!row) throw Error("This image was removed.");
     return row;
+  },
+  async confirm(id, uploadedIds, failedIds) {
+    const at = new Date().toISOString();
+    const all = await jobs();
+    for (const imageId of uploadedIds) {
+      const row = all.find((j) => j.imageId === imageId && j.batchId === id);
+      if (row && !row.uploadedAt) {
+        row.uploadedAt = at;
+        await set(key(imageId), row, db);
+      }
+    }
+    for (const imageId of failedIds) {
+      const row = all.find((j) => j.imageId === imageId && j.batchId === id);
+      if (row && row.status === "PENDING" && !row.uploadedAt) {
+        row.status = "UPLOAD_FAILED";
+        row.failedAt = row.failedAt ?? at;
+        row.errorCode = row.errorCode ?? "UPLOAD_FAILED";
+        await set(key(imageId), row, db);
+      }
+    }
+    return demo.progress(id);
   },
   async progress(id) {
     const group = (await jobs()).filter((j) => j.batchId === id);
@@ -340,14 +391,43 @@ export const demo: Client = {
       UPLOAD_FAILED: 0,
       RETRYING: 0,
     };
-    group.forEach((j) => counts[j.status]++);
+    let uploaded = 0;
+    let awaitingUpload = 0;
+    let queued = 0;
+    for (const j of group) {
+      counts[j.status]++;
+      if (
+        j.uploadedAt ||
+        j.status === "PROCESSING" ||
+        j.status === "RETRYING" ||
+        j.status === "COMPLETED" ||
+        j.status === "FAILED"
+      ) {
+        uploaded++;
+        if (j.status === "PENDING") queued++;
+      } else if (j.status === "PENDING") {
+        awaitingUpload++;
+      }
+    }
+    const completed = counts.COMPLETED;
+    const failedTotal = counts.FAILED + counts.UPLOAD_FAILED + counts.EXPIRED;
+    const processingTotal = counts.PROCESSING + counts.RETRYING;
+    const terminal = completed + failedTotal;
     return {
       counts,
       total: group.length,
+      accepted: group.length,
+      uploaded,
+      awaitingUpload,
+      queued,
+      processing: processingTotal,
+      completed,
+      failed: failedTotal,
+      remaining: Math.max(0, group.length - terminal),
       batchId: id,
       notIndexed: 0,
       completionPercent: group.length
-        ? (100 * group.filter((j) => !active(j)).length) / group.length
+        ? Math.round((10000 * terminal) / group.length) / 100
         : 0,
     };
   },
