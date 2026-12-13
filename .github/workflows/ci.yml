@@ -57,6 +57,15 @@ jobs:
       - run: npm run lint
       - run: npm run types && git diff --exit-code -- src/schema.d.ts
       - run: npm run build
+      - name: Verify production build against the reviewed release manifest
+        env:
+          VITE_POOL_CLIENT: 1gq0f430ho4nhho1prl4lnse9d
+          VITE_API_ORIGIN: https://y1hwd4ez7i.execute-api.ap-south-1.amazonaws.com
+        run: |
+          npm run build -- --mode live
+          cp public/mark.svg dist/
+          cd dist
+          sha256sum --check ../../infra/submission/release.sha256
       - run: npx --no-install playwright install --with-deps chromium
       - name: Browser journeys and accessibility
         env:
