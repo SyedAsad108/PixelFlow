@@ -2,6 +2,8 @@
 
 ## Phase 9B · GitHub safeguards
 
+[Pull request #1](https://github.com/SyedAsad108/PixelFlow/pull/1) triggered [PR validation](https://github.com/SyedAsad108/PixelFlow/actions/runs/49096209311) for `65cf4d5`. This supplies the missing pull request trigger evidence alongside the earlier main push. Check the [latest main run](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml?query=branch%3Amain) for the merged revision.
+
 Main requires a pull request, an up-to-date passing `required` check from GitHub Actions and resolved conversations. Protections include administrators. Force pushes and branch deletion are blocked. The solo repository requires zero PR approvals until a second reviewer joins.
 
 Worker releases remain blocked. The release workflow is manually disabled and `WORKER_RELEASE_ENABLED` is false. The worker-production environment allows only the main branch, prevents self-approval and disallows administrator bypass. Its sole listed reviewer is the owner. An independent reviewer and separate authorization are required before enabling releases.
@@ -13,7 +15,7 @@ Worker releases remain blocked. The release workflow is manually disabled and `W
 - The local audit started from `5b75abe`. Phase 9B targets 26,214,400 bytes and 16,000,000 decoded pixels. AWS still has revision 2 at 10 MiB and zero workers. The private comparison found only two intended changes, the manifest and encoded byte limit. No AWS or GitHub settings changed during the audit.
 - GitHub reported unprotected main and no release environment. AWS has no GitHub provider or release role. Trust now proposes immutable IDs, exact audience, environment and main ref. Sessions separate publish, register, deploy and controlled rollback testing. A startup log check reads the effective limits. The existing absence of an ECS container probe is preserved.
 - Local evidence includes 190 Python tests, 13 browser tests, 28 mock Terraform checks and a 512 MiB Linux container processing exact-size input at 16 million pixels. The first scan reported five Medium and one Low. An intermediate build failed the High severity gate. The final multi-stage runtime passed with zero reported vulnerabilities. Private evidence and individual approval requests are under ignored artifacts/phase-9b-audit.md.
-- Still needed are a reviewed publication, protected PR and release settings, a fresh green run, separate AWS approvals, live signed-length enforcement, actual Fargate proof, verified rollback and shutdown. No live scenario or load test was run.
+- Still needed before live acceptance are an independent reviewer, separate AWS approvals, live signed-length enforcement, actual Fargate proof, verified rollback and shutdown. No live scenario or load test was run.
 
 ## 13 December 2026 · Phase 9 publication and CI/CD
 

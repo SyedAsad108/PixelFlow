@@ -83,7 +83,7 @@ The review covered the complete specification and user rubric, README, dated pro
 
 ### CI/CD and deployment strategy · 10 marks
 
-**Phase 9B update.** The rows below preserve the initial audit. The [updated assessment](rubric-scorecard.md) records three verified internal checkpoints. [GitHub CI](https://github.com/SyedAsad108/PixelFlow/actions/runs/49092600056) passed on main. [Deployment proof](live-deployment-demo.md) and live recovery remain pending.
+**Phase 9B update.** The rows below preserve the initial audit. The [updated assessment](rubric-scorecard.md) records four verified internal checkpoints, including the [Phase 9B pull request trigger](https://github.com/SyedAsad108/PixelFlow/actions/runs/49096209311). [GitHub CI](https://github.com/SyedAsad108/PixelFlow/actions/runs/49092600056) passed on main. [Deployment proof](live-deployment-demo.md) and live recovery remain pending.
 
 | Factor | Existing implementation and evidence | Missing work | Acceptance test and retained evidence |
 | --- | --- | --- | --- |
