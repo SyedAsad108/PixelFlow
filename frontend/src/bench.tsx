@@ -42,7 +42,7 @@ function bars(
             <i
               style={{
                 width: (r[metric] * 100) / max + "%",
-                background: ["#94a3b8", "#7452f7", "#0ca77a"][i],
+                background: ["#64748b", "#7c3aed", "#10b981"][i],
               }}
             />
           </div>
