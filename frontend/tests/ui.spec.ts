@@ -344,7 +344,7 @@ test("upload page integrates live 4-stage pipeline, previews and auto-polls with
     );
     return { bodyBg, boxes };
   });
-  expect(themeCheck.bodyBg).toBe("rgb(7, 11, 23)");
+  expect(themeCheck.bodyBg).toBe("rgb(8, 13, 25)");
   expect(new Set(themeCheck.boxes).size).toBe(1);
   await expect(
     page.getByRole("slider", { name: "Live queue and worker samples" }),
@@ -361,4 +361,30 @@ test("upload page integrates live 4-stage pipeline, previews and auto-polls with
       timeout: 8000,
     })
     .toBeGreaterThanOrEqual(1);
+});
+test("all application routes share the global dark theme", async ({ page }) => {
+  for (const slug of [
+    "overview",
+    "upload",
+    "gallery",
+    "monitoring",
+    "failures",
+    "benchmarks",
+  ]) {
+    await visit(page, slug);
+    const colors = await page.evaluate(() => ({
+      body: getComputedStyle(document.body).backgroundColor,
+      aside: getComputedStyle(document.querySelector("aside")!).backgroundColor,
+      header: getComputedStyle(document.querySelector("header")!).backgroundColor,
+      card: getComputedStyle(document.querySelector(".card")!).backgroundColor,
+      selectBg: document.querySelector("select")
+        ? getComputedStyle(document.querySelector("select")!).backgroundColor
+        : "rgb(21, 30, 54)",
+    }));
+    expect(colors.body).toBe("rgb(8, 13, 25)");
+    expect(colors.aside).toBe("rgb(10, 16, 32)");
+    expect(colors.header).toContain("rgba(10, 16, 32");
+    expect(colors.card).toBe("rgb(16, 24, 45)");
+    expect(colors.selectBg).toBe("rgb(21, 30, 54)");
+  }
 });

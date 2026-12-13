@@ -79,7 +79,7 @@ export function Spark({ values }: { values: number[] }) {
 export function Graph({
   series,
   label,
-  color = "#704af5",
+  color = "#8b5cf6",
   unit = "",
   other,
 }: {
@@ -116,7 +116,7 @@ export function Graph({
             {other ? "Running" : unit || "Images per minute"}
             {other && (
               <>
-                <i style={{ background: "#e68a18" }} />
+                <i style={{ background: "#fbbf24" }} />
                 Desired
               </>
             )}
@@ -225,7 +225,7 @@ export function Graph({
                   600,
                   180,
                 )}
-                stroke="#e68a18"
+                stroke="#fbbf24"
                 fill="none"
                 strokeDasharray="5 5"
                 strokeWidth="2"
