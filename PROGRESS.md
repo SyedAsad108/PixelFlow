@@ -4,10 +4,11 @@
 
 [Public repository](https://github.com/SyedAsad108/PixelFlow) · [main CI status](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml) · [Release runbook](docs/releases.md)
 
-- Prepared main for publication from the audited local workspace in logical commits. Public evidence uses a new redacted manifest. Original evidence is retained privately. Infrastructure IDs and local account details are excluded.
+- Published the audited workspace to [main](https://github.com/SyedAsad108/PixelFlow/tree/main) in logical commits. The initial push ended at `9fab9af`. Public evidence uses a redacted manifest. Original evidence is retained privately.
 - Local checks passed for 167 Python tests including 15 release checks, 11 Playwright tests, 25 main/API, two site and one state Terraform tests. Actionlint, Ruff, mypy, ESLint, API packaging, frontend build and archive verification passed. The local worker scan found zero Critical, zero High, five Medium and one Low finding.
 - GitHub release activation stays off. Read-only inspection confirmed zero running workers, revision 2, no container probe and a 10 MiB cap. The Terraform bootstrap now matches 10 MiB. The earlier 25 MiB proposal remains local. A future release adds a probe if absent and verifies the actual running digest. No AWS apply, deployment, capacity change or CloudFront retry in this phase.
-- Open evidence includes hosted CI results, authorized live OIDC deployment and verified rollback. CloudFront account verification is still pending.
+- The [first hosted check](https://github.com/SyedAsad108/PixelFlow/actions/runs/49092443258) passed Python, frontend and image checks. Terraform correctly blocked the run because the lockfiles lacked the Linux package hash. Added HashiCorp's signed linux_amd64 selection for AWS 6.75.0 to all three roots, preserving Windows support and read-only initialization. [Current main results](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml?query=branch%3Amain).
+- Live OIDC deployment and verified rollback remain outstanding. CloudFront account verification is still pending.
 
 ## 13 December 2026 · Phase 8C
 
