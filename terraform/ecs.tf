@@ -43,16 +43,17 @@ resource "aws_ecs_cluster" "worker" {
 
 locals {
   worker_environment = merge(var.enable_liveness ? { ENABLE_LIVENESS = "true" } : {}, {
-    AWS_REGION            = var.aws_region
-    INPUT_BUCKET          = aws_s3_bucket.images["input"].bucket
-    OUTPUT_BUCKET         = aws_s3_bucket.images["output"].bucket
-    QUEUE_URL             = aws_sqs_queue.jobs.id
-    DYNAMODB_TABLE        = aws_dynamodb_table.jobs.name
-    EXPECTED_TASK_ROLE    = aws_iam_role.task.name
-    THUMBNAIL_WIDTH       = "300"
-    THUMBNAIL_HEIGHT      = "300"
-    JPEG_QUALITY          = "85"
-    MAX_IMAGE_BYTES       = "26214400"
+    AWS_REGION         = var.aws_region
+    INPUT_BUCKET       = aws_s3_bucket.images["input"].bucket
+    OUTPUT_BUCKET      = aws_s3_bucket.images["output"].bucket
+    QUEUE_URL          = aws_sqs_queue.jobs.id
+    DYNAMODB_TABLE     = aws_dynamodb_table.jobs.name
+    EXPECTED_TASK_ROLE = aws_iam_role.task.name
+    THUMBNAIL_WIDTH    = "300"
+    THUMBNAIL_HEIGHT   = "300"
+    JPEG_QUALITY       = "85"
+    # Live release contract. Raising this requires a separate reviewed migration.
+    MAX_IMAGE_BYTES       = "10485760"
     MAX_IMAGE_PIXELS      = "16000000"
     DEMO_PROCESSING_DELAY = tostring(var.demo_processing_delay)
   })
@@ -60,6 +61,7 @@ locals {
 }
 
 resource "aws_ecs_task_definition" "worker" {
+  skip_destroy = true
   lifecycle {
     create_before_destroy = true
   }
@@ -112,7 +114,8 @@ resource "aws_ecs_service" "worker" {
   deployment_maximum_percent         = 200
 
   lifecycle {
-    ignore_changes = [desired_count]
+    # Application Auto Scaling owns capacity. CD owns revisions after bootstrap.
+    ignore_changes = [desired_count, task_definition]
   }
 
   deployment_circuit_breaker {
