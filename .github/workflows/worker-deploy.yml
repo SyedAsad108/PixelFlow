@@ -16,9 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: f0d15737c75ce304b10fa4d04d0fff6e577093e3
+          ref: 0e4c16e2de7791161d9f52db1fd1e971b22df18d
           persist-credentials: false
       - uses: ./.github/actions/worker-operation
         with:
           stage: deploy
+          enabled: ${{ vars.WORKER_RELEASE_ENABLED }}
           account: ${{ secrets.WORKER_ACCOUNT_ID }}
