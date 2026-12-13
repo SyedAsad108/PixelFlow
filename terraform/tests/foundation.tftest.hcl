@@ -462,7 +462,7 @@ run "reject_different_workflow_commit" {
 run "release_scope" {
   variables {
     enable_worker_release = true
-    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
+    release_workflow_sha  = "46cdc2b7cd7355991c99088ecf697437a4782b5c"
   }
   assert {
     condition = (
@@ -482,7 +482,7 @@ run "release_scope" {
             "token.actions.githubusercontent.com:environment"         = "worker-production"
             "token.actions.githubusercontent.com:repository_id"       = "1494242301"
             "token.actions.githubusercontent.com:repository_owner_id" = "181968760"
-            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@089a02d14f71fbec2bfb19530088c92d6003fe72"
+            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@46cdc2b7cd7355991c99088ecf697437a4782b5c"
           } }
         }]
       ])
@@ -495,8 +495,8 @@ run "release_scope" {
     condition = alltrue([for stage, actions in {
       publish  = ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories"]
       register = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:RegisterTaskDefinition", "ecs:TagResource", "iam:PassRole"]
-      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:UpdateService", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents"]
-    } : toset(flatten([for statement in jsondecode(aws_iam_role_policy.release[stage].policy).Statement : statement.Action])) == toset(actions)])
+      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents"]
+    } : toset(flatten([for statement in jsondecode(aws_iam_role_policy.release[stage].policy).Statement : statement.Action if statement.Effect == "Allow"])) == toset(actions)])
     error_message = "Base role permissions escaped their stage, changed or gained role chaining."
   }
   assert {
@@ -506,9 +506,11 @@ run "release_scope" {
       local.release_statements.register[4].Condition.StringEquals["ecs:CreateAction"] == "RegisterTaskDefinition" &&
       local.release_statements.register[5].Condition.StringEquals["iam:PassedToService"] == "ecs-tasks.amazonaws.com" &&
       local.release_statements.register[5].Resource == [for role in [aws_iam_role.execution.name, aws_iam_role.task.name] : "arn:aws:iam::123456789012:role/${role}"] &&
-      local.release_statements.deploy[3].Resource == "arn:aws:ecs:ap-south-1:123456789012:service/${aws_ecs_cluster.worker.name}/${aws_ecs_service.worker.name}" &&
-      local.release_statements.deploy[3].Condition.ArnLike["ecs:task-definition"] == "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:*" &&
-      local.release_statements.deploy[4].Condition.ArnEquals["ecs:cluster"] == "arn:aws:ecs:ap-south-1:123456789012:cluster/${aws_ecs_cluster.worker.name}" &&
+      length(local.approved_worker_arns) == 0 &&
+      contains(jsondecode(aws_iam_role_policy.release["deploy"].policy).Statement, {
+        Sid = "BlockDeploymentUntilApproved", Effect = "Deny", Action = "ecs:UpdateService", Resource = "*"
+      }) &&
+      local.release_statements.deploy[3].Condition.ArnEquals["ecs:cluster"] == "arn:aws:ecs:ap-south-1:123456789012:cluster/${aws_ecs_cluster.worker.name}" &&
       local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
       local.worker_environment.MAX_IMAGE_PIXELS == "16000000" &&
       aws_ecs_service.worker.deployment_minimum_healthy_percent == 100 &&
@@ -518,12 +520,93 @@ run "release_scope" {
     error_message = "Check the release subject, service, roles and worker safety settings."
   }
 }
+
+# Synthetic revisions only. Match every UpdateService statement from the
+# rendered base role, with no STS session policy or GitHub checks involved.
+run "approved_rollback_and_candidate" {
+  variables {
+    enable_worker_release     = true
+    release_workflow_sha      = "46cdc2b7cd7355991c99088ecf697437a4782b5c"
+    approved_worker_revisions = [901, 947]
+  }
+  assert {
+    condition = alltrue([for stage, actions in {
+      publish  = ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories"]
+      register = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:RegisterTaskDefinition", "ecs:TagResource", "iam:PassRole"]
+      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents", "ecs:UpdateService"]
+    } : toset(flatten([for s in jsondecode(aws_iam_role_policy.release[stage].policy).Statement : s.Action if s.Effect == "Allow"])) == toset(actions)])
+    error_message = "Approval must not change other grants or introduce IAM writes, role chaining or state access."
+  }
+  assert {
+    condition = [for s in jsondecode(aws_iam_role_policy.release["deploy"].policy).Statement : s if s.Action == "ecs:UpdateService"] == [
+      {
+        Sid         = "DenyOtherServices", Action = "ecs:UpdateService", Effect = "Deny"
+        NotResource = "arn:aws:ecs:ap-south-1:123456789012:service/pixelflow-dev/pixelflow-dev-worker"
+      },
+      {
+        Sid       = "DenyMissingTaskDefinition", Action = "ecs:UpdateService", Effect = "Deny"
+        Resource  = local.release_service
+        Condition = { Null = { "ecs:task-definition" = "true" } }
+      },
+      {
+        Sid       = "DenyUnapprovedWorkerRevisions", Action = "ecs:UpdateService", Effect = "Deny"
+        Resource  = local.release_service
+        Condition = { ArnNotEquals = { "ecs:task-definition" = [for n in [901, 947] : "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:${n}"] } }
+      },
+      {
+        Sid      = "UpdateOnlyApprovedWorkerRevisions", Action = "ecs:UpdateService", Effect = "Allow"
+        Resource = local.release_service
+        Condition = {
+          ArnEquals    = { "ecs:task-definition" = [for n in [901, 947] : "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:${n}"] }
+          BoolIfExists = { "ecs:enable-execute-command" = "false" }
+          StringEquals = { "aws:RequestedRegion" = "ap-south-1" }
+        }
+      }
+    ]
+    error_message = "Only the exact candidate and rollback pair may be deployed. Reject other services and absent or unapproved definitions."
+  }
+  assert {
+    # Evaluate the resource and ARN comparisons above for requests in Mumbai with Exec off.
+    condition = alltrue([for updates in [{
+      for s in jsondecode(aws_iam_role_policy.release["deploy"].policy).Statement : s.Sid => s if s.Action == "ecs:UpdateService"
+      }] : alltrue([for request in [
+        { service = local.release_service, task = "pixelflow-dev-worker:901", allowed = true },
+        { service = local.release_service, task = "pixelflow-dev-worker:947", allowed = true },
+        { service = local.release_service, task = "pixelflow-dev-worker:948", allowed = false },
+        { service = local.release_service, task = "another-family:947", allowed = false },
+        { service = local.release_service, task = null, allowed = false },
+        { service = "${local.ecs_prefix}:service/pixelflow-dev/other", task = "pixelflow-dev-worker:947", allowed = false }
+        ] : request.allowed == (
+        request.service == updates.DenyOtherServices.NotResource &&
+        request.service == updates.UpdateOnlyApprovedWorkerRevisions.Resource &&
+        (request.task != null || updates.DenyMissingTaskDefinition.Condition.Null["ecs:task-definition"] != "true") &&
+        alltrue([for arns in [
+          updates.UpdateOnlyApprovedWorkerRevisions.Condition.ArnEquals["ecs:task-definition"],
+          updates.DenyUnapprovedWorkerRevisions.Condition.ArnNotEquals["ecs:task-definition"]
+        ] : contains(arns, "${local.ecs_prefix}:task-definition/${coalesce(request.task, "missing")}")])
+      )
+    ])])
+    error_message = "Base-role service and revision authorization matrix failed."
+  }
+}
+
+run "reject_invalid_revisions" {
+  command = plan
+  variables { approved_worker_revisions = [0, 1.5] }
+  expect_failures = [var.approved_worker_revisions]
+}
+
+run "reject_overbroad_approval" {
+  command = plan
+  variables { approved_worker_revisions = [901, 947, 948] }
+  expect_failures = [var.approved_worker_revisions]
+}
 run "reject_demo" {
   command = plan
   variables {
     environment           = "demo"
     enable_worker_release = true
-    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
+    release_workflow_sha  = "46cdc2b7cd7355991c99088ecf697437a4782b5c"
   }
   expect_failures = [var.enable_worker_release]
 }

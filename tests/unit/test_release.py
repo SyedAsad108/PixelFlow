@@ -333,6 +333,7 @@ def test_workflow_boundary():
         tools.add(checkout["with"]["ref"])
         assert action["uses"] == "./.github/actions/worker-operation"
         assert action["with"]["stage"] == stage
+        assert action["with"]["enabled"] == "${{ vars.WORKER_RELEASE_ENABLED }}"
         assert action["with"]["account"] == "${{ secrets.WORKER_ACCOUNT_ID }}"
         if stage == "publish":
             build = workflow["jobs"]["build"]
@@ -340,6 +341,7 @@ def test_workflow_boundary():
             assert "environment" not in build and "sha256sum --check" in job["steps"][2]["run"]
             assert build["steps"][0]["with"]["ref"] == checkout["with"]["ref"]
     assert len(tools) == 1
+    assert "vars." not in ACTION.read_text(encoding="utf8")
     steps = read_yaml(ACTION)["runs"]["steps"]
     assert steps[-2]["with"]["role-to-assume"].endswith("role/pixelflow-dev-worker-${{ inputs.stage }}")
     assert steps[-2]["with"]["inline-session-policy"] == "${{ steps.scope.outputs.policy }}"
