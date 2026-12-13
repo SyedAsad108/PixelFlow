@@ -1,4 +1,5 @@
 """Untrusted HTTP input and public job projections."""
+
 import base64
 import hashlib
 import hmac
@@ -14,13 +15,22 @@ BATCH = re.compile(r"[0-9a-f]{32}")
 TYPES = {"image/jpeg": {"jpg", "jpeg"}, "image/png": {"png"}, "image/webp": {"webp"}}
 LIMIT = ImageConfig().max_image_bytes
 STATUSES = ("PENDING", "PROCESSING", "RETRYING", "COMPLETED", "FAILED", "EXPIRED", "UPLOAD_FAILED")
-PUBLIC = frozenset("""
+PUBLIC = frozenset(
+    """
 imageId batchId filename status attempts createdAt uploadedAt processingStartedAt
 completedAt failedAt originalWidth originalHeight originalSize originalFormat
 thumbnailSize thumbnailWidth thumbnailHeight thumbnailFormat processingTimeMs
-""".split())
-SAFE_ERRORS = {"EMPTY_IMAGE", "BYTE_LIMIT", "INVALID_IMAGE", "UNSUPPORTED_FORMAT",
-               "ANIMATED_IMAGE", "PIXEL_LIMIT", "RECEIVE_LIMIT"}
+""".split()
+)
+SAFE_ERRORS = {
+    "EMPTY_IMAGE",
+    "BYTE_LIMIT",
+    "INVALID_IMAGE",
+    "UNSUPPORTED_FORMAT",
+    "ANIMATED_IMAGE",
+    "PIXEL_LIMIT",
+    "RECEIVE_LIMIT",
+}
 
 
 class Problem(Exception):
@@ -51,9 +61,15 @@ def actor(event, issuer, audience, now, scope):
         claims = jwt["claims"]
         sub = claims["sub"]
         aud = claims.get("aud", claims.get("client_id"))
-        require(claims["iss"] == issuer and aud == audience
-                and isinstance(sub, str) and 0 < len(sub) <= 255
-                and int(claims["exp"]) > now, 401, "UNAUTHORIZED")
+        require(
+            claims["iss"] == issuer
+            and aud == audience
+            and isinstance(sub, str)
+            and 0 < len(sub) <= 255
+            and int(claims["exp"]) > now,
+            401,
+            "UNAUTHORIZED",
+        )
         scopes = jwt.get("scopes", [])
         require(isinstance(scopes, list) and scope in scopes, 403, "FORBIDDEN")
     except (KeyError, AttributeError, ValueError, TypeError, OverflowError):
@@ -69,8 +85,11 @@ def unique_fields(pairs):
 
 def parse_body(event):
     headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
-    require(headers.get("content-type", "").split(";")[0].strip().lower() == "application/json",
-            415, "JSON_REQUIRED")
+    require(
+        headers.get("content-type", "").split(";")[0].strip().lower() == "application/json",
+        415,
+        "JSON_REQUIRED",
+    )
     request_id = headers.get("idempotency-key", "")
     require(re.fullmatch(r"[a-zA-Z0-9_-]{16,80}", request_id), 400, "INVALID_IDEMPOTENCY_KEY")
     raw = event.get("body")
@@ -98,16 +117,28 @@ def validate_files(data, batch):
     for item in files:
         require(isinstance(item, dict) and set(item) == {"filename", "contentType", "size", "sha256"})
         name, mime = item["filename"], item["contentType"]
-        require(isinstance(name, str) and 1 <= len(name) <= 180 and name == name.strip()
-                and not name.startswith(".") and not any(c in name for c in "/\\:")
-                and not any(unicodedata.category(c).startswith("C") for c in name)
-                and len(name.encode()) <= 255, 400, "INVALID_FILENAME")
-        require(isinstance(mime, str) and mime in TYPES and "." in name
-                and name.rsplit(".", 1)[1].lower() in TYPES[mime], 400, "INVALID_MEDIA_TYPE")
+        require(
+            isinstance(name, str)
+            and 1 <= len(name) <= 180
+            and name == name.strip()
+            and not name.startswith(".")
+            and not any(c in name for c in "/\\:")
+            and not any(unicodedata.category(c).startswith("C") for c in name)
+            and len(name.encode()) <= 255,
+            400,
+            "INVALID_FILENAME",
+        )
+        require(
+            isinstance(mime, str)
+            and mime in TYPES
+            and "." in name
+            and name.rsplit(".", 1)[1].lower() in TYPES[mime],
+            400,
+            "INVALID_MEDIA_TYPE",
+        )
         require(type(item["size"]) is int and item["size"] >= 1)
         require(item["size"] <= LIMIT, 413, "BYTE_LIMIT")
-        require(isinstance(item["sha256"], str) and IMAGE.fullmatch(item["sha256"]),
-                400, "INVALID_CHECKSUM")
+        require(isinstance(item["sha256"], str) and IMAGE.fullmatch(item["sha256"]), 400, "INVALID_CHECKSUM")
     return files
 
 
@@ -135,8 +166,9 @@ class Cursors:
 
     def pack(self, owner, route, key, now):
         # Do not send the owner hash or the DynamoDB attribute map to the client.
-        raw = json.dumps([int(now) + 900, key["createdOrder"]["S"], key["imageId"]["S"]],
-                         separators=(",", ":")).encode()
+        raw = json.dumps(
+            [int(now) + 900, key["createdOrder"]["S"], key["imageId"]["S"]], separators=(",", ":")
+        ).encode()
         return base64.urlsafe_b64encode(self.sign(owner, route, raw) + raw).decode()
 
     def unpack(self, token, owner, route, now):
@@ -144,11 +176,14 @@ class Cursors:
         try:
             data = base64.b64decode(token, altchars=b"-_", validate=True)
             sig, raw = data[:32], data[32:]
-            require(base64.urlsafe_b64encode(data).decode() == token
-                    and hmac.compare_digest(self.sign(owner, route, raw), sig), 400, "INVALID_CURSOR")
+            require(
+                base64.urlsafe_b64encode(data).decode() == token
+                and hmac.compare_digest(self.sign(owner, route, raw), sig),
+                400,
+                "INVALID_CURSOR",
+            )
             expiry, order, identity = json.loads(raw)
             require(now < expiry, 400, "INVALID_CURSOR")
-            return {"ownerId": {"S": owner}, "createdOrder": {"S": order},
-                    "imageId": {"S": identity}}
+            return {"ownerId": {"S": owner}, "createdOrder": {"S": order}, "imageId": {"S": identity}}
         except (ValueError, TypeError):
             raise Problem(400, "INVALID_CURSOR") from None

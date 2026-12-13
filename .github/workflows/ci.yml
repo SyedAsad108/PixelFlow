@@ -1,0 +1,138 @@
+name: PixelFlow CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  AWS_EC2_METADATA_DISABLED: 'true'
+  TF_IN_AUTOMATION: 'true'
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --require-hashes -r requirements-dev.lock
+      - name: Dependencies, lint, formatting and types
+        run: |
+          python -m pip check
+          ruff check worker backend scripts tests load-testing
+          ruff format --check worker backend scripts/check_image.py scripts/release_worker.py tests/unit/test_release.py
+          mypy worker backend
+      - run: python scripts/audit_evidence.py
+      - name: Worker, API and release tests
+        run: |
+          python -m pytest -q -W error tests/unit tests/api | tee "$RUNNER_TEMP/results"
+          tail -1 "$RUNNER_TEMP/results" >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run types && git diff --exit-code -- src/schema.d.ts
+      - run: npm run build
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Browser journeys and accessibility
+        env:
+          PIXELFLOW_BROWSER: chromium
+        shell: bash
+        run: |
+          npm test | tee "$RUNNER_TEMP/browser"
+          tail -1 "$RUNNER_TEMP/browser" >> "$GITHUB_STEP_SUMMARY"
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [terraform, infra/site, infra/state]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: '1.15.5'
+          terraform_wrapper: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.root == 'terraform'
+        with:
+          python-version: '3.12'
+      - name: Package and import the API used by the main root
+        if: matrix.root == 'terraform'
+        run: |
+          python -m pip install --require-hashes -r worker/requirements.lock
+          python scripts/package_api.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.root == 'infra/site'
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - if: matrix.root == 'infra/site'
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Validate and test with mocked AWS
+        working-directory: ${{ matrix.root }}
+        shell: bash
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate -no-color
+          terraform test -no-color | tee "$RUNNER_TEMP/tests"
+          echo "$PWD · $(tail -1 "$RUNNER_TEMP/tests")" >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_image.py "$GITHUB_SHA"
+
+  required:
+    if: always()
+    needs: [python, frontend, terraform, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Collect results and require all stages
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          {
+            printf '## PixelFlow · `%s` · `%s`\n\n' "$BRANCH" "$GITHUB_SHA"
+            echo '| Required check | Result |'
+            echo '|---|---|'
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "$RESULTS"
+            echo 'See job summaries for test totals, Terraform roots, image digest and vulnerability counts.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"

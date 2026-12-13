@@ -31,7 +31,10 @@ class Storage:
         # A late event must not silently process a newer object at the same key.
         conditions = {"IfMatch": f'"{upload.etag}"'} if upload.etag else {}
         response = self.s3.get_object(
-            Bucket=self.source, Key=upload.key, ExpectedBucketOwner=self.account, **conditions,
+            Bucket=self.source,
+            Key=upload.key,
+            ExpectedBucketOwner=self.account,
+            **conditions,
         )
         with closing(response["Body"]) as stream:
             if response["ContentLength"] > limit:
@@ -47,12 +50,12 @@ class Storage:
         checksum = b64encode(sha256(thumbnail).digest()).decode("ascii")
         target = dict(Bucket=self.target, Key=key, ExpectedBucketOwner=self.account)
         try:
-            self.s3.put_object(**target, Body=thumbnail, ContentType="image/jpeg",
-                               IfNoneMatch="*", ChecksumSHA256=checksum)
+            self.s3.put_object(
+                **target, Body=thumbnail, ContentType="image/jpeg", IfNoneMatch="*", ChecksumSHA256=checksum
+            )
         except ClientError as exc:
             if exc.response["Error"]["Code"] not in ("PreconditionFailed", "412"):
                 raise
             existing = self.s3.head_object(**target, ChecksumMode="ENABLED")
-            if (existing.get("ChecksumSHA256") != checksum
-                    or existing.get("ContentType") != "image/jpeg"):
+            if existing.get("ChecksumSHA256") != checksum or existing.get("ContentType") != "image/jpeg":
                 raise ValueError("Conflicting thumbnail already exists") from exc

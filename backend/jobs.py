@@ -1,4 +1,5 @@
 """Atomic reservations and tenant-scoped queries against the worker's jobs table."""
+
 import re
 from collections import Counter
 from uuid import uuid4
@@ -22,8 +23,7 @@ class Jobs:
             raise ValueError("Invalid daily upload limit")
 
     def get(self, key):
-        result = self.db.get_item(TableName=self.table, Key=encode({"imageId": key}),
-                                  ConsistentRead=True)
+        result = self.db.get_item(TableName=self.table, Key=encode({"imageId": key}), ConsistentRead=True)
         return decode(result.get("Item", {}))
 
     def owned(self, owner, identity):
@@ -32,20 +32,28 @@ class Jobs:
         return row
 
     def put(self, item):
-        return {"Put": {"TableName": self.table, "Item": encode(item),
-                        "ConditionExpression": "attribute_not_exists(imageId)"}}
+        return {
+            "Put": {
+                "TableName": self.table,
+                "Item": encode(item),
+                "ConditionExpression": "attribute_not_exists(imageId)",
+            }
+        }
 
     def quota(self, owner, now, count):
         day = int(now // 86400)
         require(count <= self.daily_limit, 429, "DAILY_LIMIT")
-        return {"Update": {
-            "TableName": self.table,
-            "Key": encode({"imageId": f"quota:{owner}:{day}"}),
-            "UpdateExpression": "SET expiresAt = :expires ADD issued :n",
-            "ConditionExpression": "attribute_not_exists(issued) OR issued <= :remaining",
-            "ExpressionAttributeValues": encode({":n": count, ":remaining": self.daily_limit - count,
-                                                 ":expires": (day + 2) * 86400}),
-        }}
+        return {
+            "Update": {
+                "TableName": self.table,
+                "Key": encode({"imageId": f"quota:{owner}:{day}"}),
+                "UpdateExpression": "SET expiresAt = :expires ADD issued :n",
+                "ConditionExpression": "attribute_not_exists(issued) OR issued <= :remaining",
+                "ExpressionAttributeValues": encode(
+                    {":n": count, ":remaining": self.daily_limit - count, ":expires": (day + 2) * 86400}
+                ),
+            }
+        }
 
     def replay(self, receipt, owner, fingerprint, now):
         require(receipt["fingerprint"] == fingerprint, 409, "IDEMPOTENCY_CONFLICT")
@@ -75,31 +83,46 @@ class Jobs:
         for file in files:
             key = f"uploads/{group}/{uuid4().hex}"
             identity = image_id(key)
-            rows.append({
-                "imageId": identity, "batchId": group, "ownerId": owner,
-                "createdOrder": f"{iso(now)}#{identity}", "createdAt": iso(now),
-                "status": "PENDING", "attempts": 0, "uploadUntil": int(now) + UPLOAD_WINDOW,
-                "originalKey": key, "originalBucket": self.bucket, "filename": file["filename"],
-                "contentType": file["contentType"], "originalSize": file["size"],
-                "checksum": file["sha256"],
-            })
+            rows.append(
+                {
+                    "imageId": identity,
+                    "batchId": group,
+                    "ownerId": owner,
+                    "createdOrder": f"{iso(now)}#{identity}",
+                    "createdAt": iso(now),
+                    "status": "PENDING",
+                    "attempts": 0,
+                    "uploadUntil": int(now) + UPLOAD_WINDOW,
+                    "originalKey": key,
+                    "originalBucket": self.bucket,
+                    "filename": file["filename"],
+                    "contentType": file["contentType"],
+                    "originalSize": file["size"],
+                    "checksum": file["sha256"],
+                }
+            )
         # Control rows deliberately omit batchId and createdOrder, so both
         # sparse indexes contain only actual jobs.
         anchor = self.put({"imageId": anchor_id, "ownerId": owner, "jobCount": len(files)})
         if batch:
-            anchor = {"Update": {
-                "TableName": self.table, "Key": encode({"imageId": anchor_id}),
-                "UpdateExpression": "ADD jobCount :n",
-                "ConditionExpression": "ownerId = :owner AND jobCount <= :room",
-                "ExpressionAttributeValues": encode({":n": len(files), ":owner": owner,
-                                                     ":room": MAX_BATCH - len(files)}),
-            }}
-        receipt = self.put({"imageId": receipt_id, "fingerprint": fingerprint,
-                            "jobIds": [r["imageId"] for r in rows]})
+            anchor = {
+                "Update": {
+                    "TableName": self.table,
+                    "Key": encode({"imageId": anchor_id}),
+                    "UpdateExpression": "ADD jobCount :n",
+                    "ConditionExpression": "ownerId = :owner AND jobCount <= :room",
+                    "ExpressionAttributeValues": encode(
+                        {":n": len(files), ":owner": owner, ":room": MAX_BATCH - len(files)}
+                    ),
+                }
+            }
+        receipt = self.put(
+            {"imageId": receipt_id, "fingerprint": fingerprint, "jobIds": [r["imageId"] for r in rows]}
+        )
         try:
-            self.db.transact_write_items(TransactItems=[
-                receipt, self.quota(owner, now, len(files)), anchor, *map(self.put, rows)
-            ])
+            self.db.transact_write_items(
+                TransactItems=[receipt, self.quota(owner, now, len(files)), anchor, *map(self.put, rows)]
+            )
         except ClientError as error:
             if error.response["Error"]["Code"] != "TransactionCanceledException":
                 raise
@@ -108,8 +131,7 @@ class Jobs:
             if winner:
                 return self.replay(winner, owner, fingerprint, now), False
             reasons = error.response.get("CancellationReasons", [])
-            failures = {i for i, item in enumerate(reasons)
-                        if item.get("Code") == "ConditionalCheckFailed"}
+            failures = {i for i, item in enumerate(reasons) if item.get("Code") == "ConditionalCheckFailed"}
             if 1 in failures:
                 raise Problem(429, "DAILY_LIMIT") from None
             if batch and 2 in failures:
@@ -121,17 +143,23 @@ class Jobs:
         require(set(params) <= {"limit", "cursor"})
         limit = params.get("limit", "20")
         require(isinstance(limit, str) and re.fullmatch(r"[1-9]|[1-4][0-9]|50", limit))
-        options = dict(TableName=self.table, IndexName="owner-created-index",
-                       KeyConditionExpression="ownerId = :owner",
-                       ExpressionAttributeValues=encode({":owner": owner}),
-                       ScanIndexForward=False, Limit=int(limit))
+        options = dict(
+            TableName=self.table,
+            IndexName="owner-created-index",
+            KeyConditionExpression="ownerId = :owner",
+            ExpressionAttributeValues=encode({":owner": owner}),
+            ScanIndexForward=False,
+            Limit=int(limit),
+        )
         if "cursor" in params:
             options["ExclusiveStartKey"] = self.cursors.unpack(params["cursor"], owner, route, now)
         if route == "/failures":
-            options.update(FilterExpression="#s IN (:failed, :upload)",
-                           ExpressionAttributeNames={"#s": "status"})
-            options["ExpressionAttributeValues"].update(encode({":failed": "FAILED",
-                                                                 ":upload": "UPLOAD_FAILED"}))
+            options.update(
+                FilterExpression="#s IN (:failed, :upload)", ExpressionAttributeNames={"#s": "status"}
+            )
+            options["ExpressionAttributeValues"].update(
+                encode({":failed": "FAILED", ":upload": "UPLOAD_FAILED"})
+            )
         page = self.db.query(**options)
         items = [public_job(decode(item), now) for item in page["Items"]]
         cursor = None
@@ -141,12 +169,14 @@ class Jobs:
 
     def progress(self, owner, batch):
         anchor = self.owned(owner, "batch:" + batch)
-        counts = Counter()
+        counts: Counter[str] = Counter()
         pages = self.db.get_paginator("query").paginate(
-            TableName=self.table, IndexName="batchId-index",
+            TableName=self.table,
+            IndexName="batchId-index",
             KeyConditionExpression="batchId = :batch",
             ExpressionAttributeValues=encode({":batch": batch}),
-            ProjectionExpression="ownerId, #s", ExpressionAttributeNames={"#s": "status"},
+            ProjectionExpression="ownerId, #s",
+            ExpressionAttributeNames={"#s": "status"},
         )
         for page in pages:
             for item in page["Items"]:
@@ -157,6 +187,10 @@ class Jobs:
         # A simultaneous append can already be visible in the index.
         total = max(int(anchor["jobCount"]), observed)
         terminal = sum(counts[k] for k in ("COMPLETED", "FAILED", "EXPIRED", "UPLOAD_FAILED"))
-        return {"batchId": batch, "total": total, "notIndexed": total - observed,
-                "counts": {k: counts[k] for k in STATUSES},
-                "completionPercent": round(100 * terminal / total, 2)}
+        return {
+            "batchId": batch,
+            "total": total,
+            "notIndexed": total - observed,
+            "counts": {k: counts[k] for k in STATUSES},
+            "completionPercent": round(100 * terminal / total, 2),
+        }

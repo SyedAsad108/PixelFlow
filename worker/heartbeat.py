@@ -35,8 +35,9 @@ class Heartbeat:
                 return
 
     def beat(self):
-        self.sqs.change_message_visibility(QueueUrl=self.url, ReceiptHandle=self.handle,
-                                           VisibilityTimeout=self.visibility)
+        self.sqs.change_message_visibility(
+            QueueUrl=self.url, ReceiptHandle=self.handle, VisibilityTimeout=self.visibility
+        )
         with self.lock:
             if self.claim:
                 self.jobs.renew(self.claim)

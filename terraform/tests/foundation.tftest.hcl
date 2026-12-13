@@ -258,7 +258,7 @@ run "source_scoped_delivery" {
       length(jsondecode(aws_sqs_queue_policy.uploads.policy).Statement) == 2 &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[1].Condition.Bool["aws:SecureTransport"] == "false" &&
       jsondecode(aws_sqs_queue_policy.failed_tls.policy).Statement[0].Effect == "Deny" &&
-      local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
+      local.worker_environment.MAX_IMAGE_BYTES == "10485760" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Principal.Service == "s3.amazonaws.com" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Action == "sqs:SendMessage" &&
       jsondecode(aws_sqs_queue_policy.uploads.policy).Statement[0].Resource == aws_sqs_queue.jobs.arn &&
@@ -387,4 +387,41 @@ run "api_opt_in" {
     )
     error_message = "Require restricted identity, ten scoped routes, owner queries and narrow CORS."
   }
+}
+
+run "release_off" {
+  command = plan
+  assert {
+    condition     = length(aws_iam_role.release) == 0 && length(aws_iam_openid_connect_provider.github) == 0
+    error_message = "A normal plan must leave GitHub access off."
+  }
+}
+
+run "release_scope" {
+  variables {
+    enable_worker_release = true
+  }
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production" &&
+      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com" &&
+      local.release_policy.Statement[1].Resource == aws_ecr_repository.worker.arn &&
+      local.release_policy.Statement[4].Resource == [aws_iam_role.execution.arn, aws_iam_role.task.arn] &&
+      local.release_policy.Statement[5].Resource == aws_ecs_service.worker.id &&
+      local.release_policy.Statement[5].Condition.ArnLike["ecs:task-definition"] == "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:*" &&
+      local.worker_environment.MAX_IMAGE_BYTES == "10485760" &&
+      aws_ecs_service.worker.deployment_minimum_healthy_percent == 100 &&
+      aws_ecs_service.worker.deployment_maximum_percent == 200 &&
+      one(aws_ecs_service.worker.deployment_circuit_breaker).rollback
+    )
+    error_message = "Check the release subject, service, roles and worker safety settings."
+  }
+}
+run "reject_demo" {
+  command = plan
+  variables {
+    environment           = "demo"
+    enable_worker_release = true
+  }
+  expect_failures = [var.enable_worker_release]
 }

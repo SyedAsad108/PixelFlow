@@ -108,14 +108,17 @@ def process_image(data: bytes, config: ImageConfig | None = None) -> ImageResult
     except (OSError, SyntaxError, ValueError, EOFError, struct.error, OverflowError) as exc:
         raise ImageValidationError("INVALID_IMAGE", "Image is corrupt or incomplete.") from exc
 
-    return ImageResult(thumbnail, {
-        "originalFormat": image_format,
-        "originalWidth": width,
-        "originalHeight": height,
-        "originalSize": len(data),
-        "thumbnailFormat": "JPEG",
-        "thumbnailWidth": out_width,
-        "thumbnailHeight": out_height,
-        "thumbnailSize": len(thumbnail),
-        "processingTimeMs": (perf_counter_ns() - start) // 1_000_000,
-    })
+    return ImageResult(
+        thumbnail,
+        {
+            "originalFormat": image_format,
+            "originalWidth": width,
+            "originalHeight": height,
+            "originalSize": len(data),
+            "thumbnailFormat": "JPEG",
+            "thumbnailWidth": out_width,
+            "thumbnailHeight": out_height,
+            "thumbnailSize": len(thumbnail),
+            "processingTimeMs": (perf_counter_ns() - start) // 1_000_000,
+        },
+    )

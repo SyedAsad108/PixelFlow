@@ -10,18 +10,24 @@ class TaskProtection:
         self.endpoint = agent_uri.rstrip("/") + "/task-protection/v1/state" if agent_uri else None
         self.log = log
         self.active = False
-        self.retry_at = 0
+        self.retry_at = 0.0
         self.http = build_opener(ProxyHandler({})) if agent_uri else None
 
     def set_busy(self, busy):
         now = time.monotonic()
-        if not self.endpoint or (not busy and not self.active) or (busy and now < self.retry_at):
+        if (
+            self.http is None
+            or not self.endpoint
+            or (not busy and not self.active)
+            or (busy and now < self.retry_at)
+        ):
             return
         payload = {"ProtectionEnabled": busy}
         if busy:
             payload["ExpiresInMinutes"] = 3
-        request = Request(self.endpoint, json.dumps(payload).encode(),
-                          {"Content-Type": "application/json"}, method="PUT")
+        request = Request(
+            self.endpoint, json.dumps(payload).encode(), {"Content-Type": "application/json"}, method="PUT"
+        )
         try:
             with self.http.open(request, timeout=2) as response:
                 result = json.load(response)
