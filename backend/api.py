@@ -149,6 +149,7 @@ def configured():
         env["ECS_CLUSTER"],
         env["ECS_SERVICE"],
         env["ENVIRONMENT"],
+        client("application-autoscaling"),
     )
     return Api(
         jobs,

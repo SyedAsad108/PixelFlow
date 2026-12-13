@@ -1059,6 +1059,332 @@ dd {
     max-width: 28%;
   }
 }
+.infra-dash {
+  display: grid;
+  gap: var(--gap);
+  padding: 20px;
+  border-radius: 18px;
+  background: radial-gradient(circle at top right, #182348 0%, #0b1121 58%, #090e1a 100%);
+  border: 1px solid #1e2a4a;
+  color: #e2e8f0;
+  --ink: #f8fafc;
+  --muted: #b8c4da;
+  --border: #243252;
+}
+.infra-dash .card {
+  background: #11192e;
+  border-color: #243252;
+  color: #e2e8f0;
+  box-shadow: 0 8px 28px #02061755;
+}
+.infra-dash .period,
+.infra-dash .dash-refresh-btn {
+  background: #1a2440;
+  border: 1px solid #31426d;
+  color: #f8fafc;
+}
+.infra-dash .dash-refresh-btn:hover {
+  background: #233055;
+}
+.infra-dash .notice {
+  background: #17213d;
+  border: 1px solid #2b3b64;
+  color: #e2e8f0;
+}
+.infra-dash .notice.red {
+  background: #3b1322;
+  border-color: #881337;
+  color: #fecdd3;
+}
+.infra-dash .gridline {
+  border-bottom-color: #253356;
+}
+.infra-dash .gridline span,
+.infra-dash .tick {
+  color: #b8c4da;
+}
+.infra-dash .scale-row {
+  color: #dbe4f3;
+}
+.infra-dash .scale-row + .scale-row,
+.infra-dash .pipeline li + li {
+  border-top-color: #222f4f;
+}
+.infra-dash .pipeline li {
+  color: #dbe4f3;
+}
+.dash-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+}
+.dash-meta,
+.dash-actions,
+.dash-poll-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dash-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.dash-pill i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dash-pill.live {
+  background: #064e3b;
+  color: #6ee7b7;
+  border: 1px solid #047857;
+}
+.dash-pill.idle {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+}
+.dash-pill.err {
+  background: #4c0519;
+  color: #fda4af;
+  border: 1px solid #9f1239;
+}
+.dash-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+.dash-poll-label span {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.dash-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+.kpi-card {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.kpi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #b8c4da;
+}
+.kpi-card strong {
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  line-height: 1.2;
+}
+.kpi-card small {
+  color: #b8c4da;
+}
+.flow-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.flow-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 155px;
+}
+.flow-node {
+  flex: 1;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: #0d1426;
+  border: 1px solid #28375c;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.flow-node.is-active {
+  box-shadow: 0 0 0 1px #38bdf844, 0 8px 20px #0284c722;
+}
+.flow-node.sky.is-active {
+  border-color: #0284c7;
+}
+.flow-node.emerald.is-active {
+  border-color: #059669;
+}
+.flow-node.amber {
+  border-color: #b45309;
+}
+.flow-node.rose {
+  border-color: #be123c;
+}
+.flow-node.violet.is-active {
+  border-color: #7c3aed;
+}
+.flow-node-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.flow-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #1a2644;
+  color: #7dd3fc;
+}
+.flow-metric {
+  font-size: 14px;
+  font-weight: 650;
+  color: #f8fafc;
+}
+.flow-sub {
+  font-size: 11.5px;
+  color: #b8c4da;
+}
+.flow-link {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.flow-track {
+  width: 18px;
+  height: 2px;
+  background: #334155;
+  border-radius: 2px;
+  position: relative;
+  overflow: hidden;
+}
+.flow-link.pulsing {
+  color: #38bdf8;
+}
+.flow-link.pulsing .flow-track {
+  background: #0369a1;
+}
+.flow-link.pulsing .flow-track::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -10px;
+  width: 10px;
+  background: #7dd3fc;
+  animation: pf-flow 1.1s linear infinite;
+}
+@keyframes pf-flow {
+  to {
+    transform: translateX(28px);
+  }
+}
+.dual-plot {
+  margin-right: 34px;
+}
+.gridline span.right-axis {
+  right: auto;
+  left: calc(100% + 12px);
+  color: #6ee7b7;
+}
+.dash-bounds {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #1a2440;
+  border: 1px solid #31426d;
+  color: #e2e8f0;
+}
+.scale-list {
+  display: grid;
+  margin-top: 10px;
+}
+.scale-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.scale-badge.out {
+  background: #451a03;
+  color: #fcd34d;
+  border: 1px solid #b45309;
+}
+.scale-badge.in {
+  background: #064e3b;
+  color: #6ee7b7;
+  border: 1px solid #047857;
+}
+.scale-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.scale-time {
+  text-align: right;
+  font-size: 12px;
+  color: #cbd5e1;
+  flex-shrink: 0;
+}
+@media (max-width: 1190px) {
+  .kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .infra-dash {
+    padding: 13px;
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flow-strip {
+    flex-direction: column;
+  }
+  .flow-link {
+    justify-content: center;
+    transform: rotate(90deg);
+    margin: -2px 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

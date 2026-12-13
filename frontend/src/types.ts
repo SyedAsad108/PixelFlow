@@ -9,6 +9,15 @@ export type Descriptor = Model["File"];
 export type Page = Model["Page"];
 export type Batch = Model["Progress"];
 export type Health = Model["Health"];
+export type ScalingEvent = Metrics["scalingEvents"][number];
+export type LiveSample = {
+  at: string;
+  waiting: number;
+  inFlight: number;
+  running: number;
+  desired: number;
+  pending: number;
+};
 export type Extra = { worker?: string; dlq?: string; sample?: string };
 export type ImageJob = Job & Extra;
 export const failed = (j: Job) =>
