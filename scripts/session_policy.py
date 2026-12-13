@@ -35,12 +35,14 @@ def session_policy(operation, account, previous="", candidate=""):
         allow("ecr:BatchGetImage", repo)
         allow("ecs:DescribeTaskDefinition", "*")
         allow("ecs:DescribeServices", service)
+        # ECS validates both roles on UpdateService as well as on registration.
+        allow(
+            "iam:PassRole",
+            [f"arn:aws:iam::{account}:role/{name}-{suffix}" for suffix in ("task", "execution")],
+            StringEquals={"iam:PassedToService": "ecs-tasks.amazonaws.com"},
+        )
         if operation == "register":
             allow("ecs:RegisterTaskDefinition ecs:TagResource", family + "*")
-            allow(
-                "iam:PassRole",
-                [f"arn:aws:iam::{account}:role/{name}-{suffix}" for suffix in ("task", "execution")],
-            )
         else:
             if not re.fullmatch("[1-9][0-9]*", candidate) or previous == candidate:
                 raise ValueError("A different numeric candidate is required")

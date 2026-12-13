@@ -402,9 +402,15 @@ def test_session_stages_are_disjoint(operation):
     policy = json.loads(session_policy(operation, "123456789012", "2", "4"))
     actions = {a for rule in policy["Statement"] for a in rule["Action"]}
     assert ("ecr:PutImage" in actions) == (operation == "publish")
-    assert (
-        ("iam:PassRole" in actions) == ("ecs:RegisterTaskDefinition" in actions) == (operation == "register")
-    )
+    assert ("ecs:RegisterTaskDefinition" in actions) == (operation == "register")
+    assert ("iam:PassRole" in actions) == (operation != "publish")
+    if "iam:PassRole" in actions:
+        (rule,) = [s for s in policy["Statement"] if "iam:PassRole" in s["Action"]]
+        assert rule["Condition"] == {"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}}
+        assert set(rule["Resource"]) == {
+            "arn:aws:iam::123456789012:role/pixelflow-dev-worker-task",
+            "arn:aws:iam::123456789012:role/pixelflow-dev-worker-execution",
+        }
     assert ("ecs:UpdateService" in actions) == (operation in ("deploy", "rehearse"))
     if "ecs:UpdateService" in actions:
         (update,) = [rule for rule in policy["Statement"] if "ecs:UpdateService" in rule["Action"]]
