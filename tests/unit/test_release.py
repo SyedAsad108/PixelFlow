@@ -323,9 +323,11 @@ def test_workflow_boundary():
         caller = jobs[stage]
         assert caller["needs"] == "checks"
         assert caller["uses"] == f"SyedAsad108/PixelFlow/.github/workflows/worker-{stage}.yml@{pin}"
-        assert "secrets" not in caller and "with" not in caller
+        assert caller["secrets"] == {"WORKER_ACCOUNT_ID": "${{ secrets.WORKER_ACCOUNT_ID }}"}
+        assert "with" not in caller
         workflow = read_yaml(WORKFLOWS / f"worker-{stage}.yml")
         assert list(workflow["on"]) == ["workflow_call"] and workflow["permissions"] == {}
+        assert workflow["on"]["workflow_call"]["secrets"] == {"WORKER_ACCOUNT_ID": {"required": "true"}}
         job = workflow["jobs"][stage]
         assert job["environment"] == "worker-production" and job["permissions"]["id-token"] == "write"
         checkout, *_, action = job["steps"]
