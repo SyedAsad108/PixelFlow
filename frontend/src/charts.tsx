@@ -301,8 +301,9 @@ export function Monitoring({ metrics: m }: { metrics: Metrics }) {
   return (
     <>
       <div className="notice">
-        Simulated metrics · Sample window ending {time(m.observedAt)} local
-        time. No AWS connection.
+        {import.meta.env.MODE === "live" ? "AWS metrics" : "Simulated metrics"}{" "}
+        · Sample window ending {time(m.observedAt)} local time.
+        {import.meta.env.MODE !== "live" && " No AWS connection."}
       </div>
       <div className="pair">
         <Graph series={s.visible} label="Queue depth" unit="Visible messages" />
