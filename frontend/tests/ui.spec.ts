@@ -337,6 +337,15 @@ test("upload page integrates live 4-stage pipeline, previews and auto-polls with
   await expect(page.getByText("2. SQS Queue")).toBeVisible();
   await expect(page.getByText("3. ECS Fargate Workers")).toBeVisible();
   await expect(page.getByText("4. Results")).toBeVisible();
+  const themeCheck = await page.evaluate(() => {
+    const bodyBg = getComputedStyle(document.body).backgroundColor;
+    const boxes = [...document.querySelectorAll(".p4-card")].map((el) =>
+      Math.round(el.getBoundingClientRect().height),
+    );
+    return { bodyBg, boxes };
+  });
+  expect(themeCheck.bodyBg).toBe("rgb(7, 11, 23)");
+  expect(new Set(themeCheck.boxes).size).toBe(1);
   await expect(
     page.getByRole("slider", { name: "Live queue and worker samples" }),
   ).toBeVisible();

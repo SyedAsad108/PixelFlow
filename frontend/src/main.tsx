@@ -492,7 +492,13 @@ function App() {
     confirm(false);
   };
   return (
-    <div className={"shell " + (fold ? "fold" : "")}>
+    <div
+      className={
+        "shell " +
+        (fold ? "fold " : "") +
+        (liveViewActive ? "shell-dark" : "")
+      }
+    >
       <a
         className="skip"
         href="#content"
