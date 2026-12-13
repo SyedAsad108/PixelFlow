@@ -217,16 +217,31 @@ def verify_runtime(logs, tasks):
             break
 
 
-def verify(ecs, task, timeout=600, logs=None):
+def primary_deployment(s):
+    (primary,) = [d for d in s["deployments"] if d["status"] == "PRIMARY"]
+    require(primary["taskDefinition"] == s["taskDefinition"] and primary["id"], "Inconsistent ECS primary")
+    return primary
+
+
+def verify(ecs, task, timeout=600, logs=None, *, deployment_id=None, baseline=None, retiring_id=None):
     arn = task["taskDefinitionArn"]
     (worker,) = task["containerDefinitions"]
     digest = worker["image"].split("@")[1]
     deadline = time.monotonic() + timeout
     while True:
         s = service(ecs)
+        primary = primary_deployment(s)
+        # A completed deployment from before UpdateService can remain visible for several reads.
+        cached = (
+            baseline and primary["id"] == baseline["id"] and primary["updatedAt"] <= baseline["updatedAt"]
+        )
+        if cached or primary["id"] == retiring_id:
+            require(time.monotonic() < deadline, "Deployment change not observed before timeout")
+            time.sleep(5)
+            continue
         require(s["taskDefinition"] == arn, "ECS rolled back or another release took over")
+        require(deployment_id is None or primary["id"] == deployment_id, "Concurrent deployment detected")
         deployments = s["deployments"]
-        (primary,) = [d for d in deployments if d["status"] == "PRIMARY"]
         require(primary["taskDefinition"] == arn and primary["rolloutState"] != "FAILED", "Rollout failed")
         count = s["desiredCount"]
         if (
@@ -263,35 +278,68 @@ def verify(ecs, task, timeout=600, logs=None):
 
 
 def update(ecs, arn):
-    ecs.update_service(cluster=CLUSTER, service=SERVICE, taskDefinition=arn)
+    result = ecs.update_service(cluster=CLUSTER, service=SERVICE, taskDefinition=arn)
+    primary = primary_deployment(result["service"])
+    require(primary["taskDefinition"] == arn, "Update did not identify the requested deployment")
+    return primary["id"]
+
+
+def recovery_target(ecs, baseline, new, deployment_id):
+    """Only reverse our own deployment. Never mistake a cached baseline for a rollback."""
+    deadline = time.monotonic() + 120
+    while True:
+        current = primary_deployment(service(ecs))
+        if current["id"] == baseline["id"]:
+            require(current["taskDefinition"] == baseline["taskDefinition"], "Baseline revision changed")
+            if current["updatedAt"] > baseline["updatedAt"]:
+                # The circuit breaker reactivated the baseline. Check it to completion.
+                return current["id"]
+        else:
+            require(
+                current["taskDefinition"] == new and current["id"] == deployment_id,
+                "Concurrent revision detected. Manual recovery required",
+            )
+            return update(ecs, baseline["taskDefinition"])
+        require(time.monotonic() < deadline, "Only stale baseline reads during rollback")
+        time.sleep(5)
 
 
 def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
     old, new = (t["taskDefinitionArn"] for t in (previous, candidate))
-    require(old != new and service(ecs)["taskDefinition"] == old, "Current revision changed or duplicate")
+    before = service(ecs)
+    baseline = primary_deployment(before)
+    require(
+        old != new
+        and baseline["taskDefinition"] == old
+        and baseline["rolloutState"] == "COMPLETED"
+        and len(before["deployments"]) == 1,
+        "Current revision changed, duplicate or still deploying",
+    )
     report(f"Rolling from revision {previous['revision']} to {candidate['revision']}")
+    deployment_id = None
     try:
-        update(ecs, new)
-        ids = verify(ecs, candidate, logs=logs)
+        deployment_id = update(ecs, new)
+        report(f"Candidate deployment `{deployment_id}`")
+        ids = verify(ecs, candidate, logs=logs, deployment_id=deployment_id, baseline=baseline)
         if logs is not None:
             # Detect early replacement after the first healthy observation.
             time.sleep(30)
-            require(ids == verify(ecs, candidate, timeout=0, logs=logs), "Worker replaced during observation")
+            observed = verify(ecs, candidate, timeout=0, logs=logs, deployment_id=deployment_id)
+            require(ids == observed, "Worker replaced during observation")
         require(not rehearse, "Controlled verifier failure after a successful rollout")
     except Exception:
         report("Release failed. Checking rollback.")
         try:
-            current = service(ecs)["taskDefinition"]
-            require(current in (old, new), "Concurrent revision detected. Manual recovery required")
-            if current == new:
-                update(ecs, old)
+            restored = recovery_target(ecs, baseline, new, deployment_id)
             if logs is not None:
                 active = ecs.describe_task_definition(taskDefinition=old)["taskDefinition"]
                 require(
                     active == previous and active["status"] == "ACTIVE",
                     "Rollback revision changed or inactive",
                 )
-            verify(ecs, previous, logs=logs)
+            verify(
+                ecs, previous, logs=logs, deployment_id=restored, baseline=baseline, retiring_id=deployment_id
+            )
         except Exception:
             report("ROLLBACK UNVERIFIED - stop releases and inspect ECS immediately")
             raise
@@ -355,6 +403,15 @@ def execute(operation, client, account, sha, inputs):
             ),
             "Rehearsal requires an already proven 25 MiB baseline",
         )
+    # A running task can outlive its registry image. Require the previous manifest to still exist.
+    rollback_digest = old["containerDefinitions"][0]["image"].split("@")[1]
+    rollback_image = ecr.batch_get_image(repositoryName=SERVICE, imageIds=[{"imageDigest": rollback_digest}])
+    require(
+        not rollback_image.get("failures")
+        and len(rollback_image["images"]) == 1
+        and rollback_image["images"][0]["imageId"]["imageDigest"] == rollback_digest,
+        "Rollback image is unavailable in ECR",
+    )
     verify(ecs, old, timeout=0, logs=logs)
     roll(ecs, old, candidate["taskDefinition"], logs=logs, rehearse=operation == "rehearse")
 

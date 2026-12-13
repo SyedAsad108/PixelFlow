@@ -127,7 +127,7 @@ def test_ecr_commit_must_match_scanned_config():
         r.manifest(ecr, "d" * 40, CONFIG)
 
 
-def state(task):
+def state(task, *, updated=1, deployment=None):
     arn = task["taskDefinitionArn"]
     return {
         "failures": [],
@@ -144,7 +144,15 @@ def state(task):
                     "maximumPercent": 200,
                     "deploymentCircuitBreaker": {"enable": True, "rollback": True},
                 },
-                "deployments": [{"status": "PRIMARY", "taskDefinition": arn, "rolloutState": "COMPLETED"}],
+                "deployments": [
+                    {
+                        "status": "PRIMARY",
+                        "taskDefinition": arn,
+                        "rolloutState": "COMPLETED",
+                        "id": deployment or "deployment-" + arn,
+                        "updatedAt": updated,
+                    }
+                ],
             }
         ],
     }
@@ -174,6 +182,11 @@ def running(task):
 @pytest.fixture
 def ecs():
     client = Mock()
+
+    def accepted(*, cluster, service, taskDefinition):
+        return {"service": state({"taskDefinitionArn": taskDefinition})["services"][0]}
+
+    client.update_service.side_effect = accepted
     client.list_tasks.return_value = {"taskArns": ["t"]}
     client.describe_tasks.return_value = running(NEW)
     client.describe_services.return_value = state(NEW)
@@ -205,7 +218,7 @@ def test_verification_failure_restores_previous_and_fails(ecs, field, value):
     checked["containerDefinitions"][0]["healthCheck"] = {"command": ["CMD", "probe"]}
     bad = running(checked)
     bad["tasks"][0]["containers"][0][field] = value
-    ecs.describe_services.side_effect = [state(OLD), state(NEW), state(NEW), state(OLD)]
+    ecs.describe_services.side_effect = [state(OLD), state(NEW), state(NEW), state(OLD, updated=2)]
     ecs.describe_tasks.side_effect = [bad, running(OLD)]
     with pytest.raises(RuntimeError):
         r.roll(ecs, OLD, checked)
@@ -214,12 +227,62 @@ def test_verification_failure_restores_previous_and_fails(ecs, field, value):
 
 
 def test_circuit_breaker_does_not_look_like_success(ecs):
-    ecs.describe_services.return_value = state(OLD)
+    ecs.describe_services.side_effect = [state(OLD)] + [state(OLD, updated=2)] * 3
     ecs.describe_tasks.return_value = running(OLD)
     with pytest.raises(RuntimeError, match="rolled back"):
         r.roll(ecs, OLD, NEW)
     assert ecs.update_service.call_args_list == [change(NEW)]
     ecs.describe_tasks.assert_called_once()
+
+
+def test_old_completed_reads_after_update_are_not_rollback(ecs, monkeypatch):
+    monkeypatch.setattr(r.time, "sleep", lambda _: None)
+    ecs.describe_services.side_effect = [state(OLD)] * 4 + [state(NEW)]
+    r.roll(ecs, OLD, NEW)
+    assert ecs.update_service.call_args_list == [change(NEW)]
+    assert ecs.describe_services.call_count == 5
+
+
+def test_stale_baseline_forever_never_confirms_rollback(ecs, monkeypatch, capsys):
+    ticks = iter([0, 601, 602, 723])
+    monkeypatch.setattr(r.time, "monotonic", lambda: next(ticks))
+    ecs.describe_services.return_value = state(OLD)
+    with pytest.raises(RuntimeError, match="Only stale"):
+        r.roll(ecs, OLD, NEW)
+    output = capsys.readouterr().out
+    assert "ROLLBACK UNVERIFIED" in output and "Previous revision verified" not in output
+    ecs.describe_tasks.assert_not_called()
+
+
+def test_stale_reads_during_failed_rollout_and_restoration(ecs, monkeypatch, capsys):
+    monkeypatch.setattr(r.time, "sleep", lambda _: None)
+    bad = running(NEW)
+    bad["tasks"][0]["healthStatus"] = "UNHEALTHY"
+    ecs.describe_tasks.side_effect = [bad, running(OLD)]
+    restored = state(OLD, updated=3, deployment="replacement")
+    ecs.update_service.side_effect = [{"service": s["services"][0]} for s in [state(NEW), restored]]
+    ecs.describe_services.side_effect = [
+        state(OLD),
+        state(NEW),
+        state(OLD),
+        state(NEW),
+        state(NEW),
+        state(OLD),
+        restored,
+    ]
+    with pytest.raises(RuntimeError, match="unhealthy"):
+        r.roll(ecs, OLD, NEW)
+    assert ecs.update_service.call_args_list == [change(NEW), change(OLD)]
+    assert ecs.describe_services.call_count == 7
+    assert "Previous revision verified" in capsys.readouterr().out
+
+
+def test_concurrent_deployment_of_same_revision_is_not_overwritten(ecs):
+    other = state(NEW, deployment="other")
+    ecs.describe_services.side_effect = [state(OLD), other, other]
+    with pytest.raises(RuntimeError, match="Concurrent"):
+        r.roll(ecs, OLD, NEW)
+    assert ecs.update_service.call_args_list == [change(NEW)]
 
 
 def test_concurrent_deploy_is_never_overwritten(ecs):
@@ -380,16 +443,18 @@ def test_registered_drift_rejected():
 
 def test_simulation_rolls_back_to_proven_25_mib(ecs):
     previous = dict(NEW, revision=4, taskDefinitionArn="worker:4")
-    ecs.describe_services.side_effect = [state(previous), state(NEW), state(NEW), state(previous)]
+    ecs.describe_services.side_effect = [state(previous), state(NEW), state(NEW), state(previous, updated=2)]
     ecs.describe_tasks.side_effect = [running(NEW), running(previous)]
     with pytest.raises(RuntimeError, match="Controlled verifier"):
         r.roll(ecs, previous, NEW, rehearse=True)
     assert ecs.update_service.call_args_list == [change(NEW), change(previous)]
 
 
-def test_failed_restoration_stays_red(ecs, capsys):
+def test_failed_restoration_stays_red(ecs, capsys, monkeypatch):
+    ticks = iter([0, 1, 2, 603])
+    monkeypatch.setattr(r.time, "monotonic", lambda: next(ticks))
     ecs.describe_services.side_effect = [state(OLD), state(NEW), state(NEW), state(NEW)]
-    with pytest.raises(RuntimeError, match="rolled back"):
+    with pytest.raises(RuntimeError, match="not observed"):
         r.roll(ecs, OLD, NEW, rehearse=True)
     assert "ROLLBACK UNVERIFIED" in capsys.readouterr().out
 
@@ -425,7 +490,8 @@ def test_publish_does_not_invoke_ecs_and_invalid_manifest_stops(monkeypatch):
     client.return_value.register_task_definition.assert_not_called()
 
 
-def test_register_only_with_zero_tasks(ecs, monkeypatch):
+@pytest.fixture
+def revisions(ecs, monkeypatch):
     account = "123456789012"
     prefix = f"arn:aws:ecs:{r.REGION}:{account}:task-definition/{r.SERVICE}:"
     repo = f"{account}.dkr.ecr.{r.REGION}.amazonaws.com/{r.SERVICE}"
@@ -439,10 +505,43 @@ def test_register_only_with_zero_tasks(ecs, monkeypatch):
     )
     ecs.describe_task_definition.side_effect = [doc, {"taskDefinition": candidate, "tags": DOC["tags"]}]
     ecs.register_task_definition.return_value = {"taskDefinition": candidate}
+    monkeypatch.setattr(r, "manifest", lambda *args: DIGEST)
+    return account, old, candidate
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_deployment_requires_rollback_manifest(ecs, revisions, monkeypatch, available):
+    account, old, candidate = revisions
+    ecs.describe_services.return_value = state(old)
+    ecs.describe_tasks.return_value = running(old)
+    rollback = old["containerDefinitions"][0]["image"].split("@")[1]
+    ecr = Mock()
+    ecr.batch_get_image.return_value = (
+        {"images": [{"imageId": {"imageDigest": rollback}}]}
+        if available
+        else {"images": [], "failures": [{"failureCode": "ImageNotFound"}]}
+    )
+    roll = Mock()
+    monkeypatch.setattr(r, "roll", roll)
+    args = {"APPROVED_CONFIG": CONFIG, "APPROVED_MANIFEST": DIGEST, "PREVIOUS": "2", "CANDIDATE": "3"}
+    clients = {"ecr": ecr, "ecs": ecs, "logs": Mock()}
+    if available:
+        r.execute("deploy", clients.get, account, SHA, args)
+        roll.assert_called_once_with(ecs, old, candidate, logs=clients["logs"], rehearse=False)
+    else:
+        with pytest.raises(RuntimeError, match="Rollback image"):
+            r.execute("deploy", clients.get, account, SHA, args)
+        roll.assert_not_called()
+    ecr.batch_get_image.assert_called_once_with(
+        repositoryName=r.SERVICE, imageIds=[{"imageDigest": rollback}]
+    )
+
+
+def test_register_only_with_zero_tasks(ecs, revisions):
+    account, old, _ = revisions
     response = state(old)
     response["services"][0].update(desiredCount=0, runningCount=0)
     ecs.describe_services.return_value = response
-    monkeypatch.setattr(r, "manifest", lambda *args: DIGEST)
     r.execute(
         "register",
         lambda _: ecs,
