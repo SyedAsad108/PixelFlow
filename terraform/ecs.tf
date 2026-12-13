@@ -8,8 +8,8 @@ variable "enable_liveness" {
   type    = bool
   default = false
   validation {
-    condition     = !var.enable_liveness || startswith(var.worker_image_tag, "phase8-")
-    error_message = "Enable the probe only after publishing and verifying a phase8 image."
+    condition     = !var.enable_liveness || startswith(var.worker_image_tag, "phase8-") || can(regex("^[a-f0-9]{40}$", var.worker_image_tag))
+    error_message = "Only verified phase8 or immutable commit images support the probe."
   }
 }
 
@@ -58,6 +58,9 @@ locals {
     DEMO_PROCESSING_DELAY = tostring(var.demo_processing_delay)
   })
   worker_image = "${aws_ecr_repository.worker.repository_url}@${data.aws_ecr_image.worker.image_digest}"
+  # Preserve the original 10 MiB bootstrap revision as a rollback target.
+  # CD owns the service revision and registers the new 25 MiB worker independently.
+  bootstrap_environment = merge(local.worker_environment, var.worker_image_tag == "phase7-b156740a5ba7" ? { MAX_IMAGE_BYTES = "10485760" } : {})
 }
 
 resource "aws_ecs_task_definition" "worker" {
@@ -89,7 +92,7 @@ resource "aws_ecs_task_definition" "worker" {
     portMappings    = []
     systemControls  = []
     volumesFrom     = []
-    environment     = [for name, value in local.worker_environment : { name = name, value = value }]
+    environment     = [for name, value in local.bootstrap_environment : { name = name, value = value }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {

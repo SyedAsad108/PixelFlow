@@ -2,6 +2,10 @@
 
 from copy import deepcopy
 import json
+import os
+from pathlib import Path
+import re
+import subprocess
 from unittest.mock import Mock, call
 
 import pytest
@@ -232,19 +236,98 @@ def test_missing_task_times_out(ecs):
         r.verify(ecs, NEW, timeout=0)
 
 
-def test_workflow_boundary():
-    from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+ACTION = ROOT / ".github/actions/worker-operation/action.yml"
 
-    directory = Path(__file__).resolve().parents[2] / ".github/workflows"
-    ci = (directory / "ci.yml").read_text()
+
+def read_yaml(path):
+    return yaml.load(path.read_text(encoding="utf8"), Loader=yaml.BaseLoader)
+
+
+def test_workflow_boundary():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf8")
     assert "id-token" not in ci and "secrets." not in ci and "pull_request_target" not in ci
-    deploy = yaml.load((directory / "deploy.yml").read_text(), Loader=yaml.BaseLoader)
+    deploy = read_yaml(WORKFLOWS / "deploy.yml")
     assert list(deploy["on"]) == ["workflow_dispatch"]
-    assert deploy["jobs"]["deploy"]["environment"] == "worker-production"
-    assert deploy["jobs"]["deploy"]["needs"] == "checks"
-    for name, job in deploy["jobs"].items():
-        if name != "deploy":
-            assert "id-token" not in job.get("permissions", {})
+    jobs = deploy["jobs"]
+    assert jobs["checks"]["needs"] == "authorize" and jobs["checks"]["uses"] == "./.github/workflows/ci.yml"
+    assert set(jobs) == {"authorize", "checks", "publish", "register", "deploy"}
+    terraform = (ROOT / "terraform/github.tf").read_text(encoding="utf8")
+    (pin,) = re.findall(r'var.release_workflow_sha == "([0-9a-f]{40})"', terraform)
+    tools = set()
+    for stage in ("publish", "register", "deploy"):
+        caller = jobs[stage]
+        assert caller["needs"] == "checks"
+        assert caller["uses"] == f"SyedAsad108/PixelFlow/.github/workflows/worker-{stage}.yml@{pin}"
+        assert "secrets" not in caller and "with" not in caller
+        workflow = read_yaml(WORKFLOWS / f"worker-{stage}.yml")
+        assert list(workflow["on"]) == ["workflow_call"] and workflow["permissions"] == {}
+        job = workflow["jobs"][stage]
+        assert job["environment"] == "worker-production" and job["permissions"]["id-token"] == "write"
+        checkout, *_, action = job["steps"]
+        assert re.fullmatch("[0-9a-f]{40}", checkout["with"]["ref"])
+        tools.add(checkout["with"]["ref"])
+        assert action["uses"] == "./.github/actions/worker-operation"
+        assert action["with"]["stage"] == stage
+        assert action["with"]["account"] == "${{ secrets.WORKER_ACCOUNT_ID }}"
+        if stage == "publish":
+            build = workflow["jobs"]["build"]
+            assert job["needs"] == "build" and build["permissions"] == {"contents": "read"}
+            assert "environment" not in build and "sha256sum --check" in job["steps"][2]["run"]
+            assert build["steps"][0]["with"]["ref"] == checkout["with"]["ref"]
+    assert len(tools) == 1
+    steps = read_yaml(ACTION)["runs"]["steps"]
+    assert steps[-2]["with"]["role-to-assume"].endswith("role/pixelflow-dev-worker-${{ inputs.stage }}")
+    assert steps[-2]["with"]["inline-session-policy"] == "${{ steps.scope.outputs.policy }}"
+
+
+@pytest.mark.parametrize(
+    "override,allowed",
+    [
+        ({}, True),
+        ({"STAGE": "publish", "OPERATION": "publish"}, True),
+        ({"STAGE": "register", "OPERATION": "register"}, True),
+        ({"OPERATION": "rehearse"}, True),
+        ({"OPERATION": "publish"}, False),
+        ({"STAGE": "register"}, False),
+        ({"ENABLED": "false"}, False),
+        ({"PROTECTED": "false"}, False),
+        ({"GITHUB_WORKFLOW_REF": "other"}, False),
+        ({"GITHUB_EVENT_NAME": "push"}, False),
+        ({"GITHUB_REF": "refs/heads/test"}, False),
+        ({"APPROVED": "stale"}, False),
+        ({"TIP": "moved"}, False),
+        ({"CI_RESULT": "failure"}, False),
+    ],
+)
+def test_dispatch_gate(override, allowed):
+    repo = "SyedAsad108/PixelFlow"
+    env = dict(
+        os.environ,
+        GITHUB_REPOSITORY=repo,
+        GITHUB_REF="refs/heads/main",
+        GITHUB_WORKFLOW_REF=f"{repo}/.github/workflows/deploy.yml@refs/heads/main",
+        GITHUB_EVENT_NAME="workflow_dispatch",
+        ENABLED="true",
+        PROTECTED="true",
+        APPROVED=SHA,
+        GITHUB_SHA=SHA,
+        TIP=SHA,
+        CI_RESULT="success",
+        STAGE="deploy",
+        OPERATION="deploy",
+    )
+    env.update(override)
+    stub = """
+gh() { case "$2" in */commits/main) echo "$TIP" ;; */ci.yml/runs*) echo "$CI_RESULT" ;; *) exit 2 ;; esac; }
+python() { echo gated; }
+"""
+    gate = read_yaml(ACTION)["runs"]["steps"][-3]["run"]
+    bash = "C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else "bash"
+    result = subprocess.run([bash, "-eo", "pipefail", "-c", stub + gate], env=env, capture_output=True)
+    assert (result.returncode == 0) == allowed
+    assert (b"gated" in result.stdout) == allowed
 
 
 @pytest.mark.parametrize("operation", ["publish", "register", "deploy", "rehearse"])

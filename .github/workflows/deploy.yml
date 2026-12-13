@@ -54,57 +54,29 @@ jobs:
     needs: authorize
     uses: ./.github/workflows/ci.yml
 
-  deploy:
+  publish:
     needs: checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: worker-production
+    if: inputs.operation == 'publish'
     permissions:
       contents: read
+      actions: read
       id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - run: python -m pip install --require-hashes -r requirements-dev.lock
-      - name: Build and scan this release before requesting AWS credentials
-        if: inputs.operation == 'publish'
-        id: scan
-        run: python scripts/check_image.py "$GITHUB_SHA"
-      - name: Reject a stale approval
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-      - name: Restrict the temporary session to this operation
-        id: scope
-        env:
-          TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
-          OPERATION: ${{ inputs.operation }}
-          PREVIOUS: ${{ inputs.previous }}
-          CANDIDATE: ${{ inputs.candidate }}
-        run: python scripts/session_policy.py
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          inline-session-policy: ${{ steps.scope.outputs.policy }}
-          role-to-assume: arn:aws:iam::${{ secrets.WORKER_ACCOUNT_ID }}:role/pixelflow-dev-worker-release
-          allowed-account-ids: ${{ secrets.WORKER_ACCOUNT_ID }}
-          aws-region: ap-south-1
-          role-session-name: pixelflow-${{ github.run_id }}
-          role-duration-seconds: 2700
-          mask-aws-account-id: true
-          unset-current-credentials: true
-      - name: Execute only the reviewed operation
-        env:
-          TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
-          SCANNED_DIGEST: ${{ steps.scan.outputs.config_digest }}
-          OPERATION: ${{ inputs.operation }}
-          APPROVED_MANIFEST: ${{ inputs.manifest }}
-          APPROVED_CONFIG: ${{ inputs.config }}
-          PREVIOUS: ${{ inputs.previous }}
-          CANDIDATE: ${{ inputs.candidate }}
-        run: python -m scripts.release_worker
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-publish.yml@63da0212e6a699823aa2c832c95107c9da354985
+
+  register:
+    needs: checks
+    if: inputs.operation == 'register'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-register.yml@63da0212e6a699823aa2c832c95107c9da354985
+
+  deploy:
+    needs: checks
+    if: inputs.operation == 'deploy' || inputs.operation == 'rehearse'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-deploy.yml@63da0212e6a699823aa2c832c95107c9da354985
