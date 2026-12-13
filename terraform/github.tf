@@ -59,6 +59,10 @@ locals {
       {
         Sid      = "VerifyTasks", Effect = "Allow", Action = "ecs:DescribeTasks"
         Resource = "${local.ecs_prefix}:task/${local.prefix}/*"
+      },
+      {
+        Sid      = "RuntimeLimits", Effect = "Allow", Action = "logs:GetLogEvents"
+        Resource = "arn:aws:logs:${var.aws_region}:${var.expected_account_id}:log-group:/ecs/${local.worker_name}:log-stream:ecs/worker/*"
       }
     ]
   }
@@ -81,8 +85,12 @@ resource "aws_iam_role" "release" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          "${local.oidc_host}:aud" = "sts.amazonaws.com"
-          "${local.oidc_host}:sub" = local.release_subject
+          "${local.oidc_host}:aud"                 = "sts.amazonaws.com"
+          "${local.oidc_host}:sub"                 = local.release_subject
+          "${local.oidc_host}:ref"                 = "refs/heads/main"
+          "${local.oidc_host}:repository_id"       = "1494242301"
+          "${local.oidc_host}:repository_owner_id" = "181968760"
+          "${local.oidc_host}:environment"         = "worker-production"
         }
       }
     }]

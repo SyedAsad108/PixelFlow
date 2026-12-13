@@ -6,6 +6,25 @@ on:
         description: Approved full commit SHA at the tip of main
         required: true
         type: string
+      operation:
+        description: Single approved operation
+        required: true
+        type: choice
+        options: [publish, register, deploy, rehearse]
+      manifest:
+        description: Approved ECR sha256 digest (required after publish)
+        type: string
+      config:
+        description: Scanned image config sha256 digest (required after publish)
+        type: string
+      previous:
+        description: Expected current revision number (required after publish)
+        type: string
+      candidate:
+        description: Registered revision number (deploy or rehearse only)
+        type: string
+
+run-name: Worker ${{ inputs.operation }} · ${{ inputs.commit }} · ${{ inputs.previous }} → ${{ inputs.candidate }}
 
 permissions:
   contents: read
@@ -23,11 +42,13 @@ jobs:
         env:
           APPROVED: ${{ inputs.commit }}
           ENABLED: ${{ vars.WORKER_RELEASE_ENABLED }}
+          PROTECTED: ${{ github.ref_protected }}
         run: |
           test "$GITHUB_REPOSITORY" = SyedAsad108/PixelFlow
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_SHA" = "$APPROVED"
           test "$ENABLED" = true
+          test "$PROTECTED" = true
 
   checks:
     needs: authorize
@@ -50,6 +71,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --require-hashes -r requirements-dev.lock
       - name: Build and scan this release before requesting AWS credentials
+        if: inputs.operation == 'publish'
         id: scan
         run: python scripts/check_image.py "$GITHUB_SHA"
       - name: Reject a stale approval
@@ -58,8 +80,17 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Restrict the temporary session to this operation
+        id: scope
+        env:
+          TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
+          OPERATION: ${{ inputs.operation }}
+          PREVIOUS: ${{ inputs.previous }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: python scripts/session_policy.py
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
+          inline-session-policy: ${{ steps.scope.outputs.policy }}
           role-to-assume: arn:aws:iam::${{ secrets.WORKER_ACCOUNT_ID }}:role/pixelflow-dev-worker-release
           allowed-account-ids: ${{ secrets.WORKER_ACCOUNT_ID }}
           aws-region: ap-south-1
@@ -67,8 +98,13 @@ jobs:
           role-duration-seconds: 2700
           mask-aws-account-id: true
           unset-current-credentials: true
-      - name: Publish verified digest, roll and verify or restore
+      - name: Execute only the reviewed operation
         env:
           TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
           SCANNED_DIGEST: ${{ steps.scan.outputs.config_digest }}
+          OPERATION: ${{ inputs.operation }}
+          APPROVED_MANIFEST: ${{ inputs.manifest }}
+          APPROVED_CONFIG: ${{ inputs.config }}
+          PREVIOUS: ${{ inputs.previous }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: python -m scripts.release_worker

@@ -52,8 +52,8 @@ locals {
     THUMBNAIL_WIDTH    = "300"
     THUMBNAIL_HEIGHT   = "300"
     JPEG_QUALITY       = "85"
-    # Live release contract. Raising this requires a separate reviewed migration.
-    MAX_IMAGE_BYTES       = "10485760"
+    # Desired bootstrap configuration. CD migrates the existing service separately.
+    MAX_IMAGE_BYTES       = "26214400"
     MAX_IMAGE_PIXELS      = "16000000"
     DEMO_PROCESSING_DELAY = tostring(var.demo_processing_delay)
   })

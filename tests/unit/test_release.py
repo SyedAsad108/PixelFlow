@@ -10,6 +10,7 @@ from botocore.session import get_session
 from botocore.validate import validate_parameters
 
 from scripts import release_worker as r
+from scripts.session_policy import session_policy
 
 SHA = "a" * 40
 CONFIG = "sha256:" + "c" * 64
@@ -38,6 +39,7 @@ OLD = {
             "linuxParameters": {"capabilities": {"drop": ["ALL"]}},
             "environment": [
                 {"name": "MAX_IMAGE_BYTES", "value": "10485760"},
+                {"name": "MAX_IMAGE_PIXELS", "value": "16000000"},
                 {"name": "KEEP", "value": "yes"},
             ],
         }
@@ -55,8 +57,9 @@ def test_registration_preserves_runtime_and_tags():
     validate_parameters(payload, model.input_shape)
     assert payload["tags"] == DOC["tags"]
     (worker,) = payload["containerDefinitions"]
-    assert worker.pop("healthCheck")["command"] == ["CMD", "python", "-m", "worker.health"]
-    assert worker["environment"].pop() == {"name": "ENABLE_LIVENESS", "value": "true"}
+    assert "healthCheck" not in worker
+    assert worker["environment"][0]["value"] == "26214400"
+    worker["environment"][0]["value"] = "10485760"
     assert worker["image"] == IMAGE
     worker["image"] = OLD["containerDefinitions"][0]["image"]
     assert payload["containerDefinitions"] == OLD["containerDefinitions"]
@@ -66,13 +69,13 @@ def test_registration_preserves_runtime_and_tags():
 
 def test_existing_healthcheck_is_preserved():
     source = deepcopy(NEW)
-    source["containerDefinitions"][0]["healthCheck"]["interval"] = 45
+    source["containerDefinitions"][0]["healthCheck"] = {"interval": 45, "command": ["CMD", "probe"]}
     result = r.revision({"taskDefinition": source}, IMAGE)
     assert result["containerDefinitions"] == source["containerDefinitions"]
 
 
-@pytest.mark.parametrize("value", ["26214400", "", "0"])
-def test_refuse_byte_limit_change(value):
+@pytest.mark.parametrize("value", ["31457280", "", "0"])
+def test_refuse_unexpected_limit(value):
     doc = deepcopy(DOC)
     doc["taskDefinition"]["containerDefinitions"][0]["environment"][0]["value"] = value
     with pytest.raises(RuntimeError, match="limit"):
@@ -171,12 +174,14 @@ def test_idle_service_rejected(ecs):
     "field,value", [("imageDigest", "wrong"), ("healthStatus", "UNKNOWN"), ("lastStatus", "STOPPED")]
 )
 def test_verification_failure_restores_previous_and_fails(ecs, field, value):
-    bad = running(NEW)
+    checked = deepcopy(NEW)
+    checked["containerDefinitions"][0]["healthCheck"] = {"command": ["CMD", "probe"]}
+    bad = running(checked)
     bad["tasks"][0]["containers"][0][field] = value
     ecs.describe_services.side_effect = [state(OLD), state(NEW), state(NEW), state(OLD)]
     ecs.describe_tasks.side_effect = [bad, running(OLD)]
     with pytest.raises(RuntimeError):
-        r.roll(ecs, OLD, NEW)
+        r.roll(ecs, OLD, checked)
     assert ecs.update_service.call_args_list == [change(NEW), change(OLD)]
     assert ecs.describe_tasks.call_count == 2
 
@@ -217,3 +222,125 @@ def test_workflow_boundary():
     for name, job in deploy["jobs"].items():
         if name != "deploy":
             assert "id-token" not in job.get("permissions", {})
+
+
+@pytest.mark.parametrize("operation", ["publish", "register", "deploy", "rehearse"])
+def test_session_stages_are_disjoint(operation):
+    policy = json.loads(session_policy(operation, "123456789012", "2", "4"))
+    actions = {a for rule in policy["Statement"] for a in rule["Action"]}
+    assert ("ecr:PutImage" in actions) == (operation == "publish")
+    assert (
+        ("iam:PassRole" in actions) == ("ecs:RegisterTaskDefinition" in actions) == (operation == "register")
+    )
+    assert ("ecs:UpdateService" in actions) == (operation in ("deploy", "rehearse"))
+    if "ecs:UpdateService" in actions:
+        (update,) = [rule for rule in policy["Statement"] if "ecs:UpdateService" in rule["Action"]]
+        assert [x.split(":")[-1] for x in update["Condition"]["ArnEquals"]["ecs:task-definition"]] == [
+            "2",
+            "4",
+        ]
+
+
+@pytest.mark.parametrize("candidate", ["*", "2", "service:1", ""])
+def test_no_arbitrary_session_target(candidate):
+    with pytest.raises(ValueError):
+        session_policy("deploy", "123456789012", "2", candidate)
+
+
+def test_wrong_pixel_limit_or_duplicate_env_fails_closed():
+    for env in [[{"name": "MAX_IMAGE_BYTES", "value": "10485760"}], []]:
+        source = deepcopy(DOC)
+        entries = source["taskDefinition"]["containerDefinitions"][0]["environment"]
+        if env:
+            entries.extend(env)
+        else:
+            entries[1]["value"] = "17000000"
+        with pytest.raises(RuntimeError, match="pixel limit"):
+            r.revision(source, IMAGE)
+
+
+def test_registered_drift_rejected():
+    request = r.revision(DOC, IMAGE)
+    for name, change in [("stopTimeout", 10), ("image", "repo@wrong"), ("portMappings", [{}])]:
+        candidate = deepcopy(NEW)
+        candidate["containerDefinitions"][0][name] = change
+        with pytest.raises(RuntimeError, match="differs"):
+            r.same_registration(request, {"taskDefinition": candidate, "tags": DOC["tags"]})
+    with pytest.raises(RuntimeError, match="lost"):
+        r.same_registration(request, DOC)
+
+
+def test_simulation_rolls_back_to_proven_25_mib(ecs):
+    previous = dict(NEW, revision=4, taskDefinitionArn="worker:4")
+    ecs.describe_services.side_effect = [state(previous), state(NEW), state(NEW), state(previous)]
+    ecs.describe_tasks.side_effect = [running(NEW), running(previous)]
+    with pytest.raises(RuntimeError, match="Controlled verifier"):
+        r.roll(ecs, previous, NEW, rehearse=True)
+    assert ecs.update_service.call_args_list == [change(NEW), change(previous)]
+
+
+def test_failed_restoration_stays_red(ecs, capsys):
+    ecs.describe_services.side_effect = [state(OLD), state(NEW), state(NEW), state(NEW)]
+    with pytest.raises(RuntimeError, match="rolled back"):
+        r.roll(ecs, OLD, NEW, rehearse=True)
+    assert "ROLLBACK UNVERIFIED" in capsys.readouterr().out
+
+
+def test_task_specific_runtime_evidence():
+    logs = Mock()
+    event = {"event": "worker_started", "maxImageBytes": 26214400, "maxImagePixels": 16000000}
+    logs.get_log_events.return_value = {"events": [{"message": json.dumps(event)}]}
+    tasks = [{"taskArn": "cluster/task1"}]
+    r.verify_runtime(logs, tasks)
+    assert logs.get_log_events.call_args.kwargs["logStreamName"] == "ecs/worker/task1"
+    event["maxImageBytes"] = 10485760
+    logs.get_log_events.return_value = {"events": [{"message": json.dumps(event)}]}
+    with pytest.raises(RuntimeError, match="Runtime"):
+        r.verify_runtime(logs, tasks)
+
+
+def test_publish_does_not_invoke_ecs_and_invalid_manifest_stops(monkeypatch):
+    client = Mock()
+    publish = Mock()
+    monkeypatch.setattr(r, "publish", publish)
+    r.execute("publish", client, "123456789012", SHA, {"SCANNED_DIGEST": CONFIG})
+    client.assert_called_once_with("ecr")
+    publish.assert_called_once()
+    with pytest.raises(RuntimeError, match="manifest"):
+        r.execute(
+            "register",
+            client,
+            "123456789012",
+            SHA,
+            {"APPROVED_CONFIG": CONFIG, "APPROVED_MANIFEST": "latest"},
+        )
+    client.return_value.register_task_definition.assert_not_called()
+
+
+def test_register_only_with_zero_tasks(ecs, monkeypatch):
+    account = "123456789012"
+    prefix = f"arn:aws:ecs:{r.REGION}:{account}:task-definition/{r.SERVICE}:"
+    repo = f"{account}.dkr.ecr.{r.REGION}.amazonaws.com/{r.SERVICE}"
+    iam = f"arn:aws:iam::{account}:role/{r.SERVICE}"
+    old = deepcopy(OLD)
+    old.update(taskDefinitionArn=prefix + "2", taskRoleArn=iam + "-task", executionRoleArn=iam + "-execution")
+    old["containerDefinitions"][0]["image"] = repo + "@sha256:" + "1" * 64
+    doc = {"taskDefinition": old, "tags": DOC["tags"]}
+    candidate = dict(
+        r.revision(doc, repo + "@" + DIGEST), revision=3, status="ACTIVE", taskDefinitionArn=prefix + "3"
+    )
+    ecs.describe_task_definition.side_effect = [doc, {"taskDefinition": candidate, "tags": DOC["tags"]}]
+    ecs.register_task_definition.return_value = {"taskDefinition": candidate}
+    response = state(old)
+    response["services"][0].update(desiredCount=0, runningCount=0)
+    ecs.describe_services.return_value = response
+    monkeypatch.setattr(r, "manifest", lambda *args: DIGEST)
+    r.execute(
+        "register",
+        lambda _: ecs,
+        account,
+        SHA,
+        {"APPROVED_CONFIG": CONFIG, "APPROVED_MANIFEST": DIGEST, "PREVIOUS": "2"},
+    )
+    ecs.register_task_definition.assert_called_once()
+    ecs.update_service.assert_not_called()
