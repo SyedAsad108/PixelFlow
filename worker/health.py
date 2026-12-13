@@ -1,4 +1,5 @@
 """Linux-only ECS probe using a container-local abstract socket, no open TCP port."""
+
 import socket
 import sys
 import time

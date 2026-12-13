@@ -32,8 +32,9 @@ def observe(worker: Worker, url: str, wait: int = 5, hide: int = 300) -> dict[st
     target = json.loads(attrs["Attributes"]["RedrivePolicy"])["deadLetterTargetArn"]
     if url != worker.url.rsplit("/", 1)[0] + "/" + target.rsplit(":", 1)[-1]:
         raise ValueError("DLQ does not match the redrive policy")
-    response = worker.sqs.receive_message(QueueUrl=url, WaitTimeSeconds=wait,
-                                          MaxNumberOfMessages=1, VisibilityTimeout=hide)
+    response = worker.sqs.receive_message(
+        QueueUrl=url, WaitTimeSeconds=wait, MaxNumberOfMessages=1, VisibilityTimeout=hide
+    )
     messages = response.get("Messages", [])
     if not messages:
         return None

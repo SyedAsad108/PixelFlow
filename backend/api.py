@@ -1,4 +1,5 @@
 """HTTP API v2 Lambda adapter. Trust only the configured Gateway JWT authorizer."""
+
 import json
 import logging
 import os
@@ -30,12 +31,19 @@ def number(value):
 
 
 def response(status, body, retry_after=None):
-    headers = {"content-type": "application/json", "cache-control": "private, no-store",
-               "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"}
+    headers = {
+        "content-type": "application/json",
+        "cache-control": "private, no-store",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+    }
     if retry_after is not None or status == 503:
         headers["retry-after"] = str(retry_after or 60)
-    return {"statusCode": status, "headers": headers,
-            "body": json.dumps(body, default=number, allow_nan=False)}
+    return {
+        "statusCode": status,
+        "headers": headers,
+        "body": json.dumps(body, default=number, allow_nan=False),
+    }
 
 
 class Api:
@@ -121,15 +129,35 @@ def configured():
     secret = client("ssm").get_parameter(Name=env["CURSOR_PARAMETER"], WithDecryption=True)
     require(secret["Parameter"]["Type"] == "SecureString", 503, "INVALID_CONFIGURATION")
     cursors = Cursors(secret["Parameter"]["Value"].encode())
-    jobs = Jobs(client("dynamodb"), env["DYNAMODB_TABLE"], env["INPUT_BUCKET"], cursors,
-                int(env.get("DAILY_UPLOAD_LIMIT", "100")))
-    s3 = session.client("s3", config=config.merge(Config(signature_version="s3v4",
-                                                       s3={"addressing_style": "virtual"})))
+    jobs = Jobs(
+        client("dynamodb"),
+        env["DYNAMODB_TABLE"],
+        env["INPUT_BUCKET"],
+        cursors,
+        int(env.get("DAILY_UPLOAD_LIMIT", "100")),
+    )
+    s3 = session.client(
+        "s3", config=config.merge(Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
+    )
     transfers = Transfers(s3, env["INPUT_BUCKET"], env["OUTPUT_BUCKET"])
-    monitor = Monitoring(client("sqs"), client("ecs"), client("cloudwatch"), env["QUEUE_URL"],
-                         env["DLQ_URL"], env["ECS_CLUSTER"], env["ECS_SERVICE"], env["ENVIRONMENT"])
-    return Api(jobs, transfers, monitor, env["JWT_ISSUER"], env["JWT_AUDIENCE"],
-               admission=env.get("ALLOW_UPLOADS") == "true")
+    monitor = Monitoring(
+        client("sqs"),
+        client("ecs"),
+        client("cloudwatch"),
+        env["QUEUE_URL"],
+        env["DLQ_URL"],
+        env["ECS_CLUSTER"],
+        env["ECS_SERVICE"],
+        env["ENVIRONMENT"],
+    )
+    return Api(
+        jobs,
+        transfers,
+        monitor,
+        env["JWT_ISSUER"],
+        env["JWT_AUDIENCE"],
+        admission=env.get("ALLOW_UPLOADS") == "true",
+    )
 
 
 def handler(event, context):

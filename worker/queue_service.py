@@ -37,9 +37,11 @@ def parse_uploads(body: str, source: str, prefix: str = "") -> list[Upload]:
     uploads = []
     for record in records:
         try:
-            if (record["eventSource"] != "aws:s3"
-                    or not record["eventName"].startswith("ObjectCreated:")
-                    or record["s3"]["bucket"]["name"] != source):
+            if (
+                record["eventSource"] != "aws:s3"
+                or not record["eventName"].startswith("ObjectCreated:")
+                or record["s3"]["bucket"]["name"] != source
+            ):
                 raise InvalidEvent("Unexpected source or operation")
             obj = record["s3"]["object"]
             encoded = obj["key"]
@@ -49,8 +51,9 @@ def parse_uploads(body: str, source: str, prefix: str = "") -> list[Upload]:
             if not 1 <= len(key.encode("utf-8")) <= 1024 or not key.startswith(prefix):
                 raise InvalidEvent("Unexpected key")
             etag = obj.get("eTag")
-            if etag is not None and (not isinstance(etag, str) or not re.fullmatch(
-                    r"[a-zA-Z0-9_-]{1,128}", etag)):
+            if etag is not None and (
+                not isinstance(etag, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", etag)
+            ):
                 raise InvalidEvent("Invalid object tag")
         except (KeyError, TypeError, AttributeError, UnicodeError) as exc:
             raise InvalidEvent("Malformed S3 record") from exc

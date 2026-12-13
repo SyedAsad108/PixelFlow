@@ -1,4 +1,5 @@
 """Operator-only telemetry. Preserve missing and delayed CloudWatch data."""
+
 from datetime import UTC, datetime, timedelta
 
 from .contracts import iso, require
@@ -12,18 +13,21 @@ class Monitoring:
 
     def capacity(self):
         result = self.ecs.describe_services(cluster=self.cluster, services=[self.service])
-        require(not result.get("failures") and len(result["services"]) == 1,
-                503, "SERVICE_UNAVAILABLE")
+        require(not result.get("failures") and len(result["services"]) == 1, 503, "SERVICE_UNAVAILABLE")
         service = result["services"][0]
-        return {"running": service["runningCount"], "desired": service["desiredCount"],
-                "pending": service["pendingCount"]}
+        return {
+            "running": service["runningCount"],
+            "desired": service["desiredCount"],
+            "pending": service["pendingCount"],
+        }
 
     def snapshot(self, now):
         capacity = self.capacity()
         visible = "ApproximateNumberOfMessages"
         busy = "ApproximateNumberOfMessagesNotVisible"
-        main = self.sqs.get_queue_attributes(QueueUrl=self.queue,
-                                             AttributeNames=[visible, busy])["Attributes"]
+        main = self.sqs.get_queue_attributes(QueueUrl=self.queue, AttributeNames=[visible, busy])[
+            "Attributes"
+        ]
         dead = self.sqs.get_queue_attributes(QueueUrl=self.dlq, AttributeNames=[visible])["Attributes"]
         dims = {"ClusterName": self.cluster, "ServiceName": self.service}
         queue = {"QueueName": self.queue.rsplit("/", 1)[-1]}
@@ -41,13 +45,22 @@ class Monitoring:
         }
         queries = []
         for identity, (ns, metric, dimensions, stat) in definitions.items():
-            spec = {"Namespace": ns, "MetricName": metric, "Dimensions": [
-                {"Name": name, "Value": value} for name, value in dimensions.items()]}
+            spec = {
+                "Namespace": ns,
+                "MetricName": metric,
+                "Dimensions": [{"Name": name, "Value": value} for name, value in dimensions.items()],
+            }
             queries.append({"Id": identity, "MetricStat": {"Metric": spec, "Period": 60, "Stat": stat}})
         end = datetime.fromtimestamp(now, UTC).replace(second=0, microsecond=0)
-        result = self.cw.get_metric_data(StartTime=end - timedelta(minutes=30), EndTime=end,
-                                         MetricDataQueries=queries, ScanBy="TimestampAscending")
-        series = {name: {"state": "missing", "points": []} for name in definitions}
+        result = self.cw.get_metric_data(
+            StartTime=end - timedelta(minutes=30),
+            EndTime=end,
+            MetricDataQueries=queries,
+            ScanBy="TimestampAscending",
+        )
+        series: dict[str, dict[str, object]] = {
+            name: {"state": "missing", "points": []} for name in definitions
+        }
         for metric in result["MetricDataResults"]:
             pairs = sorted(zip(metric["Timestamps"], metric["Values"], strict=True))
             points = [{"at": iso(t.timestamp()), "value": value} for t, value in pairs]
@@ -58,5 +71,11 @@ class Monitoring:
             else:
                 state = "stale" if now - pairs[-1][0].timestamp() > 300 else "current"
             series[metric["Id"]] = {"state": state, "points": points}
-        return {"observedAt": iso(now), "capacity": capacity, "waiting": int(main[visible]),
-                "inFlight": int(main[busy]), "dlqVisible": int(dead[visible]), "series": series}
+        return {
+            "observedAt": iso(now),
+            "capacity": capacity,
+            "waiting": int(main[visible]),
+            "inFlight": int(main[busy]),
+            "dlqVisible": int(dead[visible]),
+            "series": series,
+        }

@@ -51,14 +51,19 @@ class JobStore:
 
     def get(self, identity: str) -> dict:
         response = self.client.get_item(
-            TableName=self.table, Key=encode({"imageId": identity}), ConsistentRead=True,
+            TableName=self.table,
+            Key=encode({"imageId": identity}),
+            ConsistentRead=True,
         )
         return decode(response.get("Item", {}))
 
     def batch(self, batch: str):
-        query = dict(TableName=self.table, IndexName="batchId-index",
-                     KeyConditionExpression="batchId = :batch",
-                     ExpressionAttributeValues=encode({":batch": batch}))
+        query = dict(
+            TableName=self.table,
+            IndexName="batchId-index",
+            KeyConditionExpression="batchId = :batch",
+            ExpressionAttributeValues=encode({":batch": batch}),
+        )
         for page in self.client.get_paginator("query").paginate(**query):
             for item in page["Items"]:
                 yield decode(item)
@@ -66,10 +71,14 @@ class JobStore:
     def register(self, upload: Upload) -> str:
         identity = image_id(upload.key)
         initial = {
-            "imageId": identity, "batchId": batch_id(upload.key),
-            "originalBucket": self.source, "originalKey": upload.key,
-            "filename": upload.key.rsplit("/", 1)[-1], "createdAt": timestamp(),
-            "status": "PENDING", "attempts": 0,
+            "imageId": identity,
+            "batchId": batch_id(upload.key),
+            "originalBucket": self.source,
+            "originalKey": upload.key,
+            "filename": upload.key.rsplit("/", 1)[-1],
+            "createdAt": timestamp(),
+            "status": "PENDING",
+            "attempts": 0,
         }
         if upload.etag:
             initial["originalETag"] = upload.etag
@@ -78,21 +87,28 @@ class JobStore:
         if upload.size is not None:
             initial["originalSize"] = upload.size
         try:
-            self.client.put_item(TableName=self.table, Item=encode(initial),
-                                 ConditionExpression="attribute_not_exists(imageId)")
+            self.client.put_item(
+                TableName=self.table,
+                Item=encode(initial),
+                ConditionExpression="attribute_not_exists(imageId)",
+            )
         except self.client.exceptions.ConditionalCheckFailedException:
             # Never reset a completed, failed or currently owned job.
             current = self.get(identity)
-            if (current.get("originalKey") != upload.key
-                    or current.get("originalBucket") != self.source
-                    or (upload.etag and current.get("originalETag", upload.etag) != upload.etag)):
+            if (
+                current.get("originalKey") != upload.key
+                or current.get("originalBucket") != self.source
+                or (upload.etag and current.get("originalETag", upload.etag) != upload.etag)
+            ):
                 raise ValueError("An existing job refers to another object")
         return identity
 
     def _update(self, identity, expression, condition, values, names=None):
         return self.client.update_item(
-            TableName=self.table, Key=encode({"imageId": identity}),
-            UpdateExpression=expression, ConditionExpression=condition,
+            TableName=self.table,
+            Key=encode({"imageId": identity}),
+            UpdateExpression=expression,
+            ConditionExpression=condition,
             ExpressionAttributeNames={"#s": "status", **(names or {})},
             ExpressionAttributeValues=encode(values),
         )
@@ -103,13 +119,26 @@ class JobStore:
         token = uuid4().hex
         now = int(time.time())
         values = {
-            ":pending": "PENDING", ":retry": "RETRYING", ":working": "PROCESSING",
-            ":now": now, ":expiry": now + self.lease_seconds, ":token": token,
-            ":worker": worker_id, ":started": timestamp(), ":count": receive_count, ":one": 1,
+            ":pending": "PENDING",
+            ":retry": "RETRYING",
+            ":working": "PROCESSING",
+            ":now": now,
+            ":expiry": now + self.lease_seconds,
+            ":token": token,
+            ":worker": worker_id,
+            ":started": timestamp(),
+            ":count": receive_count,
+            ":one": 1,
         }
-        updates = ["#s = :working", "workerId = :worker", "claimToken = :token",
-                   "leaseUntil = :expiry", "processingStartedAt = :started",
-                   "lastAttemptAt = :started", "sqsReceiveCount = :count"]
+        updates = [
+            "#s = :working",
+            "workerId = :worker",
+            "claimToken = :token",
+            "leaseUntil = :expiry",
+            "processingStartedAt = :started",
+            "lastAttemptAt = :started",
+            "sqsReceiveCount = :count",
+        ]
         condition = "(#s IN (:pending, :retry) OR (#s = :working AND leaseUntil <= :now))"
         if upload.etag:
             condition += " AND (attribute_not_exists(originalETag) OR originalETag = :tag)"
@@ -119,12 +148,12 @@ class JobStore:
             updates.append("uploadedAt = if_not_exists(uploadedAt, :uploaded)")
             values[":uploaded"] = upload.uploaded_at
         try:
-            self._update(identity, "SET " + ", ".join(updates) + " ADD attempts :one",
-                         condition, values)
+            self._update(identity, "SET " + ", ".join(updates) + " ADD attempts :one", condition, values)
         except self.client.exceptions.ConditionalCheckFailedException:
             current = self.get(identity)
-            if (current.get("status") == "COMPLETED" and
-                    (not upload.etag or current.get("originalETag") == upload.etag)):
+            if current.get("status") == "COMPLETED" and (
+                not upload.etag or current.get("originalETag") == upload.etag
+            ):
                 return None
             raise
         return Claim(identity, token)
@@ -140,23 +169,40 @@ class JobStore:
         expression = "SET " + ", ".join(assignments)
         if remove:
             expression += " REMOVE " + ", ".join(remove)
-        self._update(claim.image_id, expression,
-                     "#s = :working AND claimToken = :token AND leaseUntil > :now",
-                     values, names)
+        self._update(
+            claim.image_id,
+            expression,
+            "#s = :working AND claimToken = :token AND leaseUntil > :now",
+            values,
+            names,
+        )
 
     def renew(self, claim: Claim):
         self._owned_update(claim, {"leaseUntil": int(time.time()) + self.lease_seconds})
 
     def complete(self, claim: Claim, upload: Upload, metadata: dict):
-        self._owned_update(claim, {
-            **metadata, "status": "COMPLETED", "completedAt": timestamp(),
-            "thumbnailBucket": self.target, "thumbnailKey": thumbnail_key(upload.key),
-        }, ("claimToken", "leaseUntil", "errorCode", "errorStage"))
+        self._owned_update(
+            claim,
+            {
+                **metadata,
+                "status": "COMPLETED",
+                "completedAt": timestamp(),
+                "thumbnailBucket": self.target,
+                "thumbnailKey": thumbnail_key(upload.key),
+            },
+            ("claimToken", "leaseUntil", "errorCode", "errorStage"),
+        )
 
     def retry(self, claim: Claim, stage: str, error: str):
-        self._owned_update(claim, {
-            "status": "RETRYING", "errorStage": stage, "errorCode": error,
-        }, ("claimToken", "leaseUntil"))
+        self._owned_update(
+            claim,
+            {
+                "status": "RETRYING",
+                "errorStage": stage,
+                "errorCode": error,
+            },
+            ("claimToken", "leaseUntil"),
+        )
 
     def reconcile(self, upload: Upload, message_id: str) -> str:
         """Only an observed DLQ event may mark an unfinished, unowned job FAILED."""
@@ -171,9 +217,16 @@ class JobStore:
                 "SET #s = :failed, failedAt = :at, dlqMessageId = :message, "
                 "errorCode = if_not_exists(errorCode, :reason) REMOVE claimToken, leaseUntil",
                 "#s IN (:pending, :retry) OR (#s = :working AND leaseUntil <= :now)",
-                {":failed": "FAILED", ":at": timestamp(), ":message": message_id,
-                 ":reason": "RECEIVE_LIMIT", ":pending": "PENDING", ":retry": "RETRYING",
-                 ":working": "PROCESSING", ":now": int(time.time())},
+                {
+                    ":failed": "FAILED",
+                    ":at": timestamp(),
+                    ":message": message_id,
+                    ":reason": "RECEIVE_LIMIT",
+                    ":pending": "PENDING",
+                    ":retry": "RETRYING",
+                    ":working": "PROCESSING",
+                    ":now": int(time.time()),
+                },
             )
             return "FAILED"
         except self.client.exceptions.ConditionalCheckFailedException:

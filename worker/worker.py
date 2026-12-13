@@ -28,14 +28,19 @@ LOGGER = logging.getLogger("pixelflow")
 WORKER_ID = uuid4().hex[:12]
 
 
-def log(event: str, level: int = logging.INFO, **details) -> None:
-    LOGGER.log(level, json.dumps({
-        "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds"),
-        "level": logging.getLevelName(level),
-        "workerId": WORKER_ID,
-        "event": event,
-        **details,
-    }))
+def log(event: str, level: int = logging.INFO, /, **details) -> None:
+    LOGGER.log(
+        level,
+        json.dumps(
+            {
+                "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds"),
+                "level": logging.getLevelName(level),
+                "workerId": WORKER_ID,
+                "event": event,
+                **details,
+            }
+        ),
+    )
 
 
 def error_code(error: Exception) -> str:
@@ -47,8 +52,16 @@ def error_code(error: Exception) -> str:
 
 
 class Worker:
-    def __init__(self, sqs, url: str, storage: Storage, config: ImageConfig,
-                 jobs: JobStore, visibility: int, prefix: str = ""):
+    def __init__(
+        self,
+        sqs,
+        url: str,
+        storage: Storage,
+        config: ImageConfig,
+        jobs: JobStore,
+        visibility: int,
+        prefix: str = "",
+    ):
         self.sqs = sqs
         self.url = url
         self.storage = storage
@@ -77,21 +90,30 @@ class Worker:
         expected_role = os.getenv("EXPECTED_TASK_ROLE")
         if expected_role:
             prefix_arn = f"arn:aws:sts::{account}:assumed-role/{expected_role}/"
-            if (not caller["Arn"].startswith(prefix_arn)
-                    or "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI" not in os.environ
-                    or any(name in os.environ for name in
-                           ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"))):
+            if (
+                not caller["Arn"].startswith(prefix_arn)
+                or "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI" not in os.environ
+                or any(
+                    name in os.environ
+                    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")
+                )
+            ):
                 raise ValueError("Unexpected ECS identity")
             log("task_role_verified", role=expected_role, source="ecs-container")
         base = f"https://sqs.{region}.amazonaws.com/{account}/"
-        if not url.startswith(base) or not re.fullmatch(r"[\w-]+", url[len(base):]):
+        if not url.startswith(base) or not re.fullmatch(r"[\w-]+", url[len(base) :]):
             raise ValueError("Queue URL must match the AWS region and caller account")
         storage = Storage(session.client("s3"), source, target, account)
         sqs = session.client("sqs")
         attrs = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["VisibilityTimeout"])
         visibility = int(attrs["Attributes"]["VisibilityTimeout"])
-        jobs = JobStore(session.client("dynamodb"), os.environ["DYNAMODB_TABLE"],
-                        source, target, int(os.getenv("LEASE_SECONDS", str(min(60, visibility // 2)))))
+        jobs = JobStore(
+            session.client("dynamodb"),
+            os.environ["DYNAMODB_TABLE"],
+            source,
+            target,
+            int(os.getenv("LEASE_SECONDS", str(min(60, visibility // 2)))),
+        )
         return cls(sqs, url, storage, config, jobs, visibility, prefix)
 
     def handle(self, message: dict) -> bool:
@@ -109,8 +131,9 @@ class Worker:
             log("test_event", **context)
         else:
             success = True
-            with Heartbeat(self.jobs, self.sqs, self.url, message["ReceiptHandle"],
-                           self.visibility) as heartbeat:
+            with Heartbeat(
+                self.jobs, self.sqs, self.url, message["ReceiptHandle"], self.visibility
+            ) as heartbeat:
                 for upload in uploads:
                     if not self.process_record(upload, context, heartbeat):
                         success = False
@@ -129,8 +152,9 @@ class Worker:
 
     def process_record(self, upload, context, heartbeat: Heartbeat) -> bool:
         output = thumbnail_key(upload.key)
-        context = dict(context, imageId=image_id(upload.key), batchId=batch_id(upload.key),
-                       thumbnailKey=output)
+        context = dict(
+            context, imageId=image_id(upload.key), batchId=batch_id(upload.key), thumbnailKey=output
+        )
         start = time.monotonic()
         stage = "claim"
         claim = None
@@ -165,8 +189,12 @@ class Worker:
                     log("retry_update_failed", logging.ERROR, **context, error=error_code(retry_error))
             log("record_failed", logging.ERROR, **context, stage=stage, error=error_code(exc))
             return False
-        log("thumbnail_written", **context, elapsedMs=round((time.monotonic() - start) * 1000),
-            **result.metadata)
+        log(
+            "thumbnail_written",
+            **context,
+            elapsedMs=round((time.monotonic() - start) * 1000),
+            **result.metadata,
+        )
         return True
 
     def run(self, stop: Event, *, once: bool = False, drain: bool = False) -> int:
@@ -182,8 +210,9 @@ class Worker:
         while not stop.is_set():
             self.liveness.tick()
             try:
-                message = receive(self.sqs, self.url,
-                                  wait_seconds=5 if drain or self.protection.active else 20)
+                message = receive(
+                    self.sqs, self.url, wait_seconds=5 if drain or self.protection.active else 20
+                )
             except (BotoCoreError, ClientError) as exc:
                 poll_errors += 1
                 log("poll_failed", logging.ERROR, error=error_code(exc), run=poll_errors)
@@ -195,9 +224,9 @@ class Worker:
             if message is not None and stop.is_set():
                 # SIGTERM arrived during the long poll. Release new work immediately.
                 try:
-                    self.sqs.change_message_visibility(QueueUrl=self.url,
-                                                       ReceiptHandle=message["ReceiptHandle"],
-                                                       VisibilityTimeout=0)
+                    self.sqs.change_message_visibility(
+                        QueueUrl=self.url, ReceiptHandle=message["ReceiptHandle"], VisibilityTimeout=0
+                    )
                     log("released_on_shutdown", messageId=message["MessageId"])
                 except (BotoCoreError, ClientError) as exc:
                     log("release_failed", logging.ERROR, error=error_code(exc))
@@ -234,8 +263,12 @@ def main() -> int:
         if os.environ.get("ENABLE_LIVENESS") == "true":
             worker.liveness.start()
     except (KeyError, ValueError, ClientError, BotoCoreError) as exc:
-        log("configuration_failed", logging.ERROR, error=error_code(exc),
-            variable=exc.args[0] if isinstance(exc, KeyError) else None)
+        log(
+            "configuration_failed",
+            logging.ERROR,
+            error=error_code(exc),
+            variable=exc.args[0] if isinstance(exc, KeyError) else None,
+        )
         return 2
     return worker.run(stop, once=args.once, drain=args.drain)
 
