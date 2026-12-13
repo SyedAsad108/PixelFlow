@@ -1059,32 +1059,172 @@ dd {
     max-width: 28%;
   }
 }
+body:has(.shell-dark),
+.shell-dark {
+  background: #070b17;
+  color: #e2e8f0;
+  --ink: #f8fafc;
+  --muted: #a6b4cc;
+  --border: #1e2a47;
+  --accent: #7c3aed;
+}
+.shell-dark .workspace {
+  min-height: 100dvh;
+  background: radial-gradient(
+    ellipse at 85% -10%,
+    #1e1b4b66 0%,
+    #0b1122 42%,
+    #070b17 100%
+  );
+}
+.shell-dark aside,
+.shell-dark .drawer {
+  background: #0a0f1f;
+  border-right-color: #1c2742;
+}
+.shell-dark .brand {
+  color: #f8fafc;
+}
+.shell-dark nav p {
+  color: #94a3b8;
+}
+.shell-dark nav a,
+.shell-dark .bottom button {
+  color: #cbd5e1;
+  user-select: none;
+  transition: none;
+}
+nav a,
+.bottom button,
+.demo-tag,
+header .icon {
+  transition: none;
+}
+.shell-dark nav a:hover,
+.shell-dark .icon:hover,
+.shell-dark .bottom button:hover {
+  background: #141d36;
+  color: #c4b5fd;
+}
+.shell-dark nav a[aria-current] {
+  background: linear-gradient(90deg, #2e1f69 0%, #172042 100%);
+  color: #f5f3ff;
+  border: 1px solid #4c369e;
+}
+.shell-dark .counter {
+  background: #4c0519;
+  color: #fda4af;
+}
+.shell-dark .localinfo {
+  border-block-color: #1c2742;
+  color: #cbd5e1;
+}
+.shell-dark .localinfo strong {
+  color: #f8fafc;
+}
+.shell-dark header {
+  background: #0a0f1fd9;
+  backdrop-filter: blur(10px);
+  border-bottom-color: #1c2742;
+  color: #cbd5e1;
+}
+.shell-dark header b,
+.shell-dark .heading h1 {
+  color: #f8fafc;
+}
+.shell-dark .heading p {
+  color: #a6b4cc;
+}
+.shell-dark .divider {
+  background: #23304f;
+}
+.shell-dark .icon {
+  color: #cbd5e1;
+}
+.shell-dark .demo-tag {
+  background: #18203f;
+  color: #c4b5fd;
+  border: 1px solid #354173;
+  user-select: none;
+}
+.shell-dark .demo-tag:hover {
+  background: #232d56;
+}
+.shell-dark .primary {
+  background: linear-gradient(135deg, #6d28d9 0%, #4f46e5 100%);
+  border-color: #7c3aed;
+  color: #ffffff;
+  box-shadow: 0 4px 16px #5b21b644;
+}
+.shell-dark .primary:hover {
+  background: linear-gradient(135deg, #7c3aed 0%, #6366f1 100%);
+}
+.shell-dark select,
+.shell-dark option {
+  background: #151e36;
+  color: #f8fafc;
+  border-color: #2c3b63;
+}
+.shell-dark .picture.purple {
+  --tint: #23194d;
+  --tone: #c4b5fd;
+  --dark: #ddd6fe;
+  border: 1px solid #433185;
+}
+.shell-dark .badge.green {
+  --tint: #064e3b;
+  --dark: #6ee7b7;
+}
+.shell-dark .badge.amber {
+  --tint: #451a03;
+  --dark: #fcd34d;
+}
+.shell-dark .badge.red {
+  --tint: #4c0519;
+  --dark: #fda4af;
+}
+.shell-dark progress,
+.shell-dark progress::-webkit-progress-bar {
+  background: #1a2442;
+}
+.shell-dark progress::-webkit-progress-value {
+  background: linear-gradient(90deg, #7c3aed, #38bdf8);
+}
+.shell-dark dialog {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 1px solid #263559;
+}
+.shell-dark .facts > div {
+  border-bottom-color: #1f2b49;
+}
+.shell-dark .explain {
+  color: #cbd5e1;
+}
+.shell-dark .guide span {
+  background: #0f172a;
+  border: 1px solid #334155;
+}
 .infra-dash {
   display: grid;
   gap: var(--gap);
-  padding: 20px;
-  border-radius: 18px;
-  background: radial-gradient(circle at top right, #182348 0%, #0b1121 58%, #090e1a 100%);
-  border: 1px solid #1e2a4a;
   color: #e2e8f0;
-  --ink: #f8fafc;
-  --muted: #b8c4da;
-  --border: #243252;
 }
 .infra-dash .card {
-  background: #11192e;
-  border-color: #243252;
+  background: #10182d;
+  border-color: #213052;
   color: #e2e8f0;
-  box-shadow: 0 8px 28px #02061755;
+  box-shadow: 0 10px 28px #02061755;
 }
 .infra-dash .period,
 .infra-dash .dash-refresh-btn {
-  background: #1a2440;
-  border: 1px solid #31426d;
+  background: #16203a;
+  border: 1px solid #2e3e66;
   color: #f8fafc;
 }
 .infra-dash .dash-refresh-btn:hover {
-  background: #233055;
+  background: #202d52;
+  border-color: #6366f1;
 }
 .infra-dash .notice {
   background: #17213d;
@@ -1381,6 +1521,8 @@ dd {
   background: #1a2440;
   border: 1px solid #31426d;
   color: #e2e8f0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .scale-list {
   display: grid;
@@ -1414,6 +1556,10 @@ dd {
   margin-right: auto;
 }
 .scale-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
   text-align: right;
   font-size: 12px;
   color: #cbd5e1;
@@ -1425,9 +1571,6 @@ dd {
   }
 }
 @media (max-width: 760px) {
-  .infra-dash {
-    padding: 13px;
-  }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1482,19 +1625,28 @@ dd {
   overflow-y: auto;
   padding-right: 4px;
 }
+button,
+.dash-pill,
+.dash-bounds,
+.scale-badge,
+.dotted-connector,
+.flow-link,
+.plot,
+.drop,
+.badge,
+.thumb-more {
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
 .pipeline-four {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.p4-slot {
-  display: flex;
+  grid-template-columns:
+    minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr);
+  gap: 8px;
   align-items: stretch;
-  gap: 10px;
-  min-width: 0;
 }
 .p4-card {
-  flex: 1;
+  height: 100%;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1547,9 +1699,9 @@ dd {
 }
 .p4-facts {
   display: grid;
-  gap: 6px;
-  margin: 0;
-  border-top: 1px solid #222f4f;
+  gap: 7px;
+  margin: auto 0 0;
+  border-top: 1px solid #1f2b49;
   padding-top: 10px;
 }
 .p4-facts > div {
@@ -1560,7 +1712,7 @@ dd {
   font-size: 12px;
 }
 .p4-facts dt {
-  color: #b8c4da;
+  color: #a6b4cc;
 }
 .p4-facts dd {
   margin: 0;
@@ -1571,19 +1723,22 @@ dd {
 .dotted-connector {
   display: flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  align-self: center;
+  width: 26px;
+  gap: 2px;
   color: #64748b;
   flex-shrink: 0;
 }
 .dotted-line {
-  width: 22px;
+  width: 14px;
   height: 2px;
   background: repeating-linear-gradient(
     90deg,
-    #475569 0 4px,
-    transparent 4px 8px
+    #475569 0 3px,
+    transparent 3px 6px
   );
-  background-size: 16px 2px;
+  background-size: 12px 2px;
 }
 .dotted-connector.is-active {
   color: #38bdf8;
@@ -1609,6 +1764,7 @@ dd {
 @media (max-width: 1190px) {
   .pipeline-four {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
   .dotted-connector {
     display: none;
@@ -1617,6 +1773,7 @@ dd {
 @media (max-width: 760px) {
   .pipeline-four {
     grid-template-columns: 1fr;
+    gap: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

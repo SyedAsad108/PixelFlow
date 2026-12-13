@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import {
   Activity,
   ArrowDownRight,
@@ -682,7 +682,7 @@ export function LivePipelineFour({
     >
       <div className="pipeline-four">
         {cards.map((card, i) => (
-          <div className="p4-slot" key={card.id}>
+          <Fragment key={card.id}>
             <article
               className={
                 "card p4-card " +
@@ -724,7 +724,7 @@ export function LivePipelineFour({
                 <ArrowRight size={15} />
               </div>
             )}
-          </div>
+          </Fragment>
         ))}
       </div>
     </section>
