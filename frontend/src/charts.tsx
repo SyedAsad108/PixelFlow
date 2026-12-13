@@ -473,7 +473,328 @@ function PipelineFlow({
   );
 }
 
-function LiveDualGraph({
+export function TelemetryStatusBar({
+  isLive,
+  lastUpdated,
+  staleSeconds,
+  pollSeconds,
+  onPollChange,
+  onRefreshNow,
+  refreshing,
+  apiError,
+  cwStale,
+}: {
+  isLive: boolean;
+  lastUpdated?: string;
+  staleSeconds?: number;
+  pollSeconds: number;
+  onPollChange?: (seconds: number) => void;
+  onRefreshNow?: () => void;
+  refreshing?: boolean;
+  apiError?: string;
+  cwStale?: boolean;
+}) {
+  const disconnected = Boolean(apiError) || (staleSeconds !== undefined && staleSeconds >= 12);
+  const pillClass = apiError ? "err" : disconnected ? "amber" : "live";
+  const label = apiError
+    ? "API error · stale snapshot"
+    : disconnected
+      ? `STALE · ${staleSeconds}s ago`
+      : isLive
+        ? "LIVE"
+        : "Simulated metrics · Local demo";
+
+  return (
+    <>
+      <div className="dash-bar card">
+        <div className="dash-meta">
+          <span className={"dash-pill " + pillClass} data-testid="telemetry-status">
+            <i aria-hidden="true" />
+            <Activity size={14} />
+            {label}
+          </span>
+          <span className="dash-stamp">
+            <Clock3 size={14} />
+            Last updated: <strong>{exactTime(lastUpdated)}</strong>
+            {cwStale ? " · CloudWatch historical lag" : ""}
+          </span>
+        </div>
+        <div className="dash-actions">
+          {onPollChange && (
+            <label className="dash-poll-label">
+              <span>Refresh</span>
+              <select
+                aria-label="Auto-refresh interval"
+                className="period"
+                value={pollSeconds}
+                onChange={(e) => onPollChange(Number(e.target.value))}
+              >
+                <option value={4}>Every 4s</option>
+                <option value={5}>Every 5s</option>
+                <option value={10}>Every 10s</option>
+                <option value={0}>Paused</option>
+              </select>
+            </label>
+          )}
+          {onRefreshNow && (
+            <button
+              type="button"
+              className="secondary dash-refresh-btn"
+              onClick={onRefreshNow}
+              disabled={refreshing}
+            >
+              <RefreshCw
+                size={14}
+                className={refreshing ? "animate-spin" : ""}
+              />
+              Refresh now
+            </button>
+          )}
+        </div>
+      </div>
+      {apiError && (
+        <p className="notice red" role="alert">
+          {apiError}
+          {lastUpdated
+            ? ` Last valid snapshot was at ${exactTime(lastUpdated)} (marked stale).`
+            : ""}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function LivePipelineFour({
+  metrics: m,
+  batchUploaded,
+  batchTotal,
+  transferPercent,
+  transferBusy,
+  completed,
+  failedCount,
+  processing,
+  admitted,
+  stale,
+}: {
+  metrics?: Metrics;
+  batchUploaded: number;
+  batchTotal: number;
+  transferPercent: number;
+  transferBusy: boolean;
+  completed: number;
+  failedCount: number;
+  processing: number;
+  admitted: boolean;
+  stale: boolean;
+}) {
+  const waiting = m?.waiting ?? 0;
+  const inFlight = m?.inFlight ?? 0;
+  const dlq = m?.dlqVisible ?? 0;
+  const running = m?.capacity.running ?? 0;
+  const desired = m?.capacity.desired ?? 0;
+  const pending = m?.capacity.pending ?? 0;
+  const bounds =
+    m?.capacity.min !== undefined && m?.capacity.max !== undefined
+      ? `${m.capacity.min}–${m.capacity.max}`
+      : "—";
+  const latestScale = m?.scalingEvents[0];
+  const scalingStatus = !m
+    ? "Awaiting AWS status"
+    : pending > 0 || desired > running
+      ? `Scaling ${running} → ${desired} workers`
+      : running > 1
+        ? `Scaled active (${running} workers)`
+        : latestScale
+          ? latestScale.description
+          : "Steady at baseline";
+
+  const cards = [
+    {
+      id: "upload",
+      title: "1. Upload",
+      subtitle: "Browser → S3 presigned upload",
+      icon: HardDrive,
+      active: transferBusy || batchUploaded > 0,
+      glow: transferBusy ? "glow-purple" : batchUploaded > 0 ? "glow-blue" : "",
+      primary: `${batchUploaded}${batchTotal > 0 ? ` / ${batchTotal}` : ""}`,
+      unit: "Uploaded images",
+      rows: [
+        ["Transfer progress", batchTotal > 0 ? `${transferPercent}% sent` : "Ready"],
+        ["Upload admission", admitted ? "Open" : "Paused"],
+      ],
+    },
+    {
+      id: "sqs",
+      title: "2. SQS Queue",
+      subtitle: "Decoupled job buffering",
+      icon: Layers3,
+      active: waiting > 0 || inFlight > 0,
+      glow: !m ? "" : dlq > 0 && (waiting > 0 || inFlight > 0) ? "glow-blue" : waiting > 0 || inFlight > 0 ? "glow-blue" : "",
+      primary: m && !stale ? String(waiting) : m ? String(waiting) : "—",
+      unit: "Messages waiting",
+      rows: [
+        ["Messages in progress", m ? String(inFlight) : "—"],
+        ["DLQ count", m ? String(dlq) : "—"],
+      ],
+    },
+    {
+      id: "ecs",
+      title: "3. ECS Fargate Workers",
+      subtitle: "Queue-scaled container workers",
+      icon: Server,
+      active: pending > 0 || desired > 1 || running > 1 || inFlight > 0,
+      glow:
+        pending > 0 || desired > running || running > 1 || inFlight > 0
+          ? "glow-purple"
+          : "",
+      primary: m ? `${running} / ${desired}` : "—",
+      unit: "Running / desired tasks",
+      rows: [
+        ["Pending tasks", m ? String(pending) : "—"],
+        ["Min / max capacity", bounds],
+        ["Autoscaling", scalingStatus],
+      ],
+    },
+    {
+      id: "results",
+      title: "4. Results",
+      subtitle: "Thumbnails & DynamoDB state",
+      icon: ImageIcon,
+      active: completed > 0 || processing > 0,
+      glow: completed > 0 && processing === 0 ? "glow-blue" : processing > 0 ? "glow-purple" : "",
+      primary: String(completed),
+      unit: "Successfully processed",
+      rows: [
+        ["Failed images", String(failedCount)],
+        ["Thumbnails stored", String(completed)],
+        ["Processing", String(processing)],
+      ],
+    },
+  ];
+
+  const flowLive =
+    transferBusy || waiting > 0 || inFlight > 0 || processing > 0 || pending > 0;
+
+  return (
+    <section
+      className="pipeline-four-wrap"
+      aria-label="Live 4-stage processing pipeline"
+    >
+      <div className="pipeline-four">
+        {cards.map((card, i) => (
+          <div className="p4-slot" key={card.id}>
+            <article
+              className={
+                "card p4-card " +
+                card.glow +
+                (card.active ? " is-active" : "") +
+                (stale ? " is-stale" : "")
+              }
+            >
+              <div className="p4-head">
+                <span className="flow-icon">
+                  <card.icon size={17} />
+                </span>
+                <div className="min-w-0">
+                  <h3>{card.title}</h3>
+                  <small>{card.subtitle}</small>
+                </div>
+              </div>
+              <div className="p4-stat">
+                <strong>{card.primary}</strong>
+                <span>{card.unit}</span>
+              </div>
+              <dl className="p4-facts">
+                {card.rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+            {i < cards.length - 1 && (
+              <div
+                className={
+                  "dotted-connector" + (flowLive ? " is-active" : "")
+                }
+                aria-hidden="true"
+              >
+                <span className="dotted-line" />
+                <ArrowRight size={15} />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function ScalingEventsCard({
+  metrics: m,
+}: {
+  metrics: Metrics;
+}) {
+  const boundsLabel =
+    m.capacity.min !== undefined && m.capacity.max !== undefined
+      ? `${m.capacity.min}–${m.capacity.max}`
+      : "—";
+  return (
+    <section className="card pad scaling-card">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2>Application Auto Scaling events</h2>
+          <p className="muted">
+            Actual AWS ECS step-scaling decisions &amp; timestamps
+          </p>
+        </div>
+        <span className="dash-bounds">Bounds {boundsLabel}</span>
+      </div>
+      {m.scalingEvents.length > 0 ? (
+        <div className="scale-list">
+          {m.scalingEvents.map((ev) => {
+            const dir = scalingKind(ev.cause, ev.description);
+            return (
+              <div className="scale-row" key={ev.id}>
+                <span className={"scale-badge " + dir}>
+                  {dir === "in" ? (
+                    <ArrowDownRight size={14} />
+                  ) : (
+                    <ArrowUpRight size={14} />
+                  )}
+                  {dir === "in" ? "Scale in" : "Scale out"}
+                </span>
+                <div className="scale-info">
+                  <strong>{ev.description}</strong>
+                  <small>{ev.cause || ev.statusCode}</small>
+                </div>
+                <div className="scale-time">
+                  <span>{stamp(ev.startedAt)}</span>
+                  <small>{ev.statusCode}</small>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="muted my-4">
+          No recent AWS Application Auto Scaling activities recorded for this
+          service.
+        </p>
+      )}
+      <div className="scale-row">
+        <ListChecks size={16} /> Current ECS target / running{" "}
+        <b className="ml-auto">
+          {m.capacity.desired} desired · {m.capacity.running} running ·{" "}
+          {m.capacity.pending} pending
+        </b>
+      </div>
+    </section>
+  );
+}
+
+export function LiveDualGraph({
   liveHistory,
   visibleSeries,
   runningSeries,
@@ -696,7 +1017,8 @@ export function Monitoring({
   liveHistory = [],
   admitted = true,
   lastUpdated,
-  pollSeconds = 5,
+  staleSeconds,
+  pollSeconds = 4,
   onPollChange,
   onRefreshNow,
   refreshing = false,
@@ -708,6 +1030,7 @@ export function Monitoring({
   liveHistory?: LiveSample[];
   admitted?: boolean;
   lastUpdated?: string;
+  staleSeconds?: number;
   pollSeconds?: number;
   onPollChange?: (seconds: number) => void;
   onRefreshNow?: () => void;
@@ -735,58 +1058,17 @@ export function Monitoring({
 
   return (
     <div className="infra-dash">
-      <div className="dash-bar card">
-        <div className="dash-meta">
-          <span className={"dash-pill " + (apiError ? "err" : "live")}>
-            <Activity size={14} />
-            {isLive ? "Live AWS telemetry" : "Simulated metrics · Local demo"}
-          </span>
-          <span className="dash-stamp">
-            <Clock3 size={14} />
-            Last updated:{" "}
-            <strong>{exactTime(lastUpdated ?? m.observedAt)}</strong>
-            {cwStale ? " · CloudWatch historical lag" : ""}
-          </span>
-        </div>
-        <div className="dash-actions">
-          {onPollChange && (
-            <label className="dash-poll-label">
-              <span>Refresh</span>
-              <select
-                aria-label="Auto-refresh interval"
-                className="period"
-                value={pollSeconds}
-                onChange={(e) => onPollChange(Number(e.target.value))}
-              >
-                <option value={5}>Every 5s</option>
-                <option value={10}>Every 10s</option>
-                <option value={0}>Paused</option>
-              </select>
-            </label>
-          )}
-          {onRefreshNow && (
-            <button
-              type="button"
-              className="secondary dash-refresh-btn"
-              onClick={onRefreshNow}
-              disabled={refreshing}
-            >
-              <RefreshCw
-                size={14}
-                className={refreshing ? "animate-spin" : ""}
-              />
-              Refresh now
-            </button>
-          )}
-        </div>
-      </div>
-
-      {apiError && (
-        <p className="notice red" role="alert">
-          {apiError} Showing last received AWS snapshot from{" "}
-          {exactTime(lastUpdated ?? m.observedAt)}.
-        </p>
-      )}
+      <TelemetryStatusBar
+        isLive={isLive}
+        lastUpdated={lastUpdated ?? m.observedAt}
+        staleSeconds={staleSeconds}
+        pollSeconds={pollSeconds}
+        onPollChange={onPollChange}
+        onRefreshNow={onRefreshNow}
+        refreshing={refreshing}
+        apiError={apiError}
+        cwStale={cwStale}
+      />
 
       <div className="kpi-grid">
         <section className="card kpi-card">
@@ -873,56 +1155,7 @@ export function Monitoring({
       </div>
 
       <div className="twocol">
-        <section className="card pad scaling-card">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2>Application Auto Scaling events</h2>
-              <p className="muted">
-                Actual AWS ECS step-scaling decisions &amp; timestamps
-              </p>
-            </div>
-            <span className="dash-bounds">Bounds {boundsLabel}</span>
-          </div>
-          {m.scalingEvents.length > 0 ? (
-            <div className="scale-list">
-              {m.scalingEvents.map((ev) => {
-                const dir = scalingKind(ev.cause, ev.description);
-                return (
-                  <div className="scale-row" key={ev.id}>
-                    <span className={"scale-badge " + dir}>
-                      {dir === "in" ? (
-                        <ArrowDownRight size={14} />
-                      ) : (
-                        <ArrowUpRight size={14} />
-                      )}
-                      {dir === "in" ? "Scale in" : "Scale out"}
-                    </span>
-                    <div className="scale-info">
-                      <strong>{ev.description}</strong>
-                      <small>{ev.cause || ev.statusCode}</small>
-                    </div>
-                    <div className="scale-time">
-                      <span>{stamp(ev.startedAt)}</span>
-                      <small>{ev.statusCode}</small>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="muted my-4">
-              No recent AWS Application Auto Scaling activities recorded for
-              this service.
-            </p>
-          )}
-          <div className="scale-row">
-            <ListChecks size={16} /> Current ECS target / running{" "}
-            <b className="ml-auto">
-              {m.capacity.desired} desired · {m.capacity.running} running ·{" "}
-              {m.capacity.pending} pending
-            </b>
-          </div>
-        </section>
+        <ScalingEventsCard metrics={m} />
 
         <Graph
           series={s.visible}

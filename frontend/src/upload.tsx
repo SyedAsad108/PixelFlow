@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   ArrowRight,
   CloudUpload,
@@ -15,20 +15,68 @@ import {
   short,
   size,
   statusLabel,
+  type Batch,
   type ImageJob,
+  type LiveSample,
+  type Metrics,
 } from "./types";
 import { Badge } from "./images";
+import {
+  LiveDualGraph,
+  LivePipelineFour,
+  ScalingEventsCard,
+  TelemetryStatusBar,
+} from "./charts";
+
 type Entry = { file: File; error?: string; percent: number; id?: string };
+
+function FileThumb({ file }: { file: File }) {
+  const url = useMemo(() => URL.createObjectURL(file), [file]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return (
+    <div className="thumb-chip" title={file.name}>
+      <img src={url} alt={file.name} />
+      <span>{file.name}</span>
+    </div>
+  );
+}
+
 export function Upload({
   jobs,
   refresh,
   admitted,
   open,
+  visible = true,
+  metrics,
+  liveHistory = [],
+  batchProgress,
+  onBatchChange,
+  lastUpdated,
+  staleSeconds,
+  pollSeconds = 4,
+  onPollChange,
+  onRefreshNow,
+  refreshing = false,
+  apiError = "",
+  isLive = live,
 }: {
   jobs: ImageJob[];
   refresh: () => void;
   admitted: boolean;
   open: (j: ImageJob) => void;
+  visible?: boolean;
+  metrics?: Metrics;
+  liveHistory?: LiveSample[];
+  batchProgress?: Batch;
+  onBatchChange?: (batchId: string) => void;
+  lastUpdated?: string;
+  staleSeconds?: number;
+  pollSeconds?: number;
+  onPollChange?: (seconds: number) => void;
+  onRefreshNow?: () => void;
+  refreshing?: boolean;
+  apiError?: string;
+  isLive?: boolean;
 }) {
   const [files, update] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false),
@@ -45,6 +93,7 @@ export function Upload({
     files.some((e) => e.id);
   const group = jobs.filter((j) => j.batchId === batch);
   const done = group.filter((j) => !active(j)).length;
+
   function add(list: FileList | null) {
     if (!list?.length || busy) return;
     const next = [
@@ -66,6 +115,7 @@ export function Upload({
     warn("");
     keys.current = [];
     setBatch("");
+    onBatchChange?.("");
     update(next);
   }
   function drop(e: DragEvent) {
@@ -102,6 +152,7 @@ export function Upload({
       groupId = tickets[0].batchId;
       sessionStorage.setItem("last-batch", groupId);
       setBatch(groupId);
+      onBatchChange?.(groupId);
       update((items) =>
         items.map((f, i) =>
           chunk.indices.includes(i)
@@ -110,7 +161,8 @@ export function Upload({
         ),
       );
       refresh();
-      if (live) window.setTimeout(refresh, 2400);
+      onRefreshNow?.();
+      if (live) window.setTimeout(() => onRefreshNow?.(), 2000);
     };
     try {
       if (!groupId && chunks.length) {
@@ -135,9 +187,49 @@ export function Upload({
   }
   const count = files.filter((f) => !f.error).length;
   const uploaded = files.filter((f) => f.id).length;
+  const validEntries = files.filter((f) => !f.error);
+  const transferPercent = count
+    ? Math.round(
+        validEntries.reduce((sum, entry) => sum + entry.percent, 0) / count,
+      )
+    : 0;
+  const previewable = validEntries.slice(0, 12);
+  const useBatchLive =
+    !!batch && !!batchProgress && batchProgress.batchId === batch;
+  const liveCompleted = useBatchLive
+    ? batchProgress.counts.COMPLETED
+    : jobs.filter((j) => j.status === "COMPLETED").length;
+  const liveFailed = useBatchLive
+    ? batchProgress.counts.FAILED +
+      batchProgress.counts.UPLOAD_FAILED +
+      batchProgress.counts.EXPIRED
+    : jobs.filter(failed).length;
+  const liveProcessing = useBatchLive
+    ? batchProgress.counts.PENDING +
+      batchProgress.counts.PROCESSING +
+      batchProgress.counts.RETRYING
+    : jobs.filter(active).length;
+  const pipelineStale =
+    Boolean(apiError) ||
+    !metrics ||
+    (staleSeconds !== undefined && staleSeconds >= 12);
+
   return (
-    <>
-      <section className="card pad">
+    <div className="infra-dash upload-command">
+      {visible && (
+        <TelemetryStatusBar
+          isLive={isLive}
+          lastUpdated={lastUpdated ?? metrics?.observedAt}
+          staleSeconds={staleSeconds}
+          pollSeconds={pollSeconds}
+          onPollChange={onPollChange}
+          onRefreshNow={onRefreshNow}
+          refreshing={refreshing}
+          apiError={apiError}
+        />
+      )}
+
+      <section className="card pad upload-studio">
         <div
           className={"drop " + (over ? "over" : "")}
           onDragOver={(e) => {
@@ -171,11 +263,25 @@ export function Upload({
             Choose files
           </button>
         </div>
-        <p className="muted mt-4">
-          {live
-            ? "Private S3 upload · Maximum 16 million pixels per image"
-            : "Local demo · Files stay in this browser until you clear local uploads."}
-        </p>
+        <div className="flex items-center justify-between gap-2 flex-wrap mt-4">
+          <p className="muted">
+            {live
+              ? "Private S3 upload · Maximum 16 million pixels per image · Up to 1,000 files per batch"
+              : "Local demo · Files stay in this browser until you clear local uploads."}
+          </p>
+          {metrics && (
+            <span className="dash-bounds">
+              CloudWatch CPU{" "}
+              {metrics.series.cpuPercent.points.at(-1)?.value !== undefined
+                ? `${metrics.series.cpuPercent.points.at(-1)!.value.toFixed(1)}%`
+                : "—"}{" "}
+              · Mem{" "}
+              {metrics.series.memoryPercent.points.at(-1)?.value !== undefined
+                ? `${metrics.series.memoryPercent.points.at(-1)!.value.toFixed(1)}%`
+                : "—"}
+            </span>
+          )}
+        </div>
         {!admitted && (
           <p role="alert" className="notice amber">
             New uploads are paused.
@@ -188,11 +294,11 @@ export function Upload({
         )}
         {!!files.length && (
           <>
-            <div className="flex items-center justify-between mt-6 mb-2">
+            <div className="flex items-center justify-between mt-6 mb-2 gap-2 flex-wrap">
               <h2>
                 {files.length} selected
                 {count > 0 && (busy || uploaded > 0)
-                  ? ` · ${uploaded} of ${count} uploaded`
+                  ? ` · ${uploaded} of ${count} uploaded (${transferPercent}%)`
                   : ""}
               </h2>
               <button
@@ -207,42 +313,64 @@ export function Upload({
                 Clear selection
               </button>
             </div>
-            {files.map((entry, i) => (
-              <div key={i} className="file-row">
-                <FileImage size={20} />
-                <div className="grow min-w-0">
-                  <strong className="block truncate">{entry.file.name}</strong>
-                  <small>{size(entry.file.size)}</small>
-                  {entry.error ? (
-                    <p className="text-rose-700" role="alert">
-                      {entry.error}
-                    </p>
-                  ) : (
-                    (busy || entry.id) && (
-                      <progress
-                        aria-label={"Transfer " + entry.file.name}
-                        max="100"
-                        value={entry.percent}
-                      />
-                    )
-                  )}
-                </div>
-                {entry.id || busy ? (
-                  <span>{entry.percent}%</span>
-                ) : (
-                  <button
-                    aria-label={"Remove " + entry.file.name}
-                    className="icon"
-                    onClick={() => {
-                      update(files.filter((_, n) => n !== i));
-                      keys.current = [];
-                    }}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+            {count > 0 && (busy || uploaded > 0) && (
+              <progress
+                aria-label="Overall upload progress"
+                max="100"
+                value={transferPercent}
+                className="mb-3"
+              />
+            )}
+            {previewable.length > 0 && (
+              <div className="preview-strip">
+                {previewable.map((entry, idx) => (
+                  <FileThumb key={entry.file.name + idx} file={entry.file} />
+                ))}
+                {validEntries.length > previewable.length && (
+                  <div className="thumb-more">
+                    +{validEntries.length - previewable.length} more
+                  </div>
                 )}
               </div>
-            ))}
+            )}
+            <div className="file-list-scroll">
+              {files.map((entry, i) => (
+                <div key={i} className="file-row">
+                  <FileImage size={20} />
+                  <div className="grow min-w-0">
+                    <strong className="block truncate">{entry.file.name}</strong>
+                    <small>{size(entry.file.size)}</small>
+                    {entry.error ? (
+                      <p className="text-rose-400" role="alert">
+                        {entry.error}
+                      </p>
+                    ) : (
+                      (busy || entry.id) && (
+                        <progress
+                          aria-label={"Transfer " + entry.file.name}
+                          max="100"
+                          value={entry.percent}
+                        />
+                      )
+                    )}
+                  </div>
+                  {entry.id || busy ? (
+                    <span>{entry.percent}%</span>
+                  ) : (
+                    <button
+                      aria-label={"Remove " + entry.file.name}
+                      className="icon"
+                      onClick={() => {
+                        update(files.filter((_, n) => n !== i));
+                        keys.current = [];
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
             {!sent && (
               <button
                 disabled={busy || count === 0 || !admitted}
@@ -260,6 +388,46 @@ export function Upload({
           </>
         )}
       </section>
+
+      {visible && (
+        <>
+          <LivePipelineFour
+            metrics={metrics}
+            batchUploaded={
+              useBatchLive ? batchProgress.total : uploaded || jobs.length
+            }
+            batchTotal={useBatchLive ? batchProgress.total : count}
+            transferPercent={transferPercent}
+            transferBusy={busy}
+            completed={liveCompleted}
+            failedCount={liveFailed}
+            processing={liveProcessing}
+            admitted={admitted}
+            stale={pipelineStale}
+          />
+
+          {metrics ? (
+            <div className="pair">
+              <LiveDualGraph
+                liveHistory={liveHistory}
+                visibleSeries={metrics.series.visible}
+                runningSeries={metrics.series.runningTasks}
+              />
+              <ScalingEventsCard metrics={metrics} />
+            </div>
+          ) : (
+            <section className="card pad">
+              <h2>Live queue &amp; worker telemetry</h2>
+              <p className="muted mt-2">
+                {apiError
+                  ? "Telemetry unavailable for this session. Image uploads continue normally."
+                  : "Loading live SQS, ECS and Application Auto Scaling metrics…"}
+              </p>
+            </section>
+          )}
+        </>
+      )}
+
       {group.length > 0 && (
         <section className="card pad">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -278,19 +446,21 @@ export function Upload({
             max={group.length}
             aria-label="Processing progress"
           />
-          {group.map((j) => (
-            <button
-              className="file-row"
-              key={j.imageId}
-              onClick={() => open(j)}
-            >
-              <span className="truncate mr-auto">{j.filename}</span>
-              <Badge job={j} />
-              <span className="sr-only">{statusLabel[j.status]}</span>
-            </button>
-          ))}
+          <div className="file-list-scroll">
+            {group.map((j) => (
+              <button
+                className="file-row"
+                key={j.imageId}
+                onClick={() => open(j)}
+              >
+                <span className="truncate mr-auto">{j.filename}</span>
+                <Badge job={j} />
+                <span className="sr-only">{statusLabel[j.status]}</span>
+              </button>
+            ))}
+          </div>
         </section>
       )}
-    </>
+    </div>
   );
 }
