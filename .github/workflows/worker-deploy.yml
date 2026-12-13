@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 0e4c16e2de7791161d9f52db1fd1e971b22df18d
+          ref: fe5df0e9a83facfaa94146d3923e1cda09e18e80
           persist-credentials: false
       - uses: ./.github/actions/worker-operation
         with:
