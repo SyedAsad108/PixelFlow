@@ -329,3 +329,27 @@ test("upload batch limit allows up to 1,000 files and rejects 1,001", async ({
     page.getByText("Choose up to 1,000 files per local batch."),
   ).toBeVisible();
 });
+test("upload page integrates live 4-stage pipeline, previews and auto-polls without reload", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await expect(page.getByText("1. Upload")).toBeVisible();
+  await expect(page.getByText("2. SQS Queue")).toBeVisible();
+  await expect(page.getByText("3. ECS Fargate Workers")).toBeVisible();
+  await expect(page.getByText("4. Results")).toBeVisible();
+  await expect(
+    page.getByRole("slider", { name: "Live queue and worker samples" }),
+  ).toBeVisible();
+  await expect(page.getByText("Setting desired count to 5.")).toBeVisible();
+  await page.locator("input[type=file]").setInputFiles(photo("live-preview.jpg"));
+  await expect(page.locator(".thumb-chip")).toHaveCount(1);
+
+  const slider = page.getByRole("slider", {
+    name: "Live queue and worker samples",
+  });
+  await expect
+    .poll(async () => Number(await slider.getAttribute("aria-valuemax")), {
+      timeout: 8000,
+    })
+    .toBeGreaterThanOrEqual(1);
+});

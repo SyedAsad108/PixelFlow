@@ -343,3 +343,54 @@ test("httpClient bounds concurrent S3 PUTs, retries transient 429/503, and refre
   expect(peakPuts).toBeGreaterThan(1);
   expect(peakPuts).toBeLessThanOrEqual(4);
 });
+test("metrics polling fetches fresh AWS telemetry every poll and surfaces errors cleanly", async ({
+  page,
+}) => {
+  let pollCount = 0;
+  await page.route("https://api.invalid/metrics", async (route) => {
+    pollCount++;
+    if (pollCount === 2) {
+      return route.fulfill({ status: 403, json: { code: "FORBIDDEN" } });
+    }
+    return route.fulfill({
+      json: {
+        observedAt: new Date(1797180000000 + pollCount * 4000).toISOString(),
+        waiting: pollCount === 1 ? 120 : 45,
+        inFlight: 5,
+        dlqVisible: 1,
+        capacity: { running: pollCount === 1 ? 2 : 5, desired: 5, pending: 0, min: 1, max: 5 },
+        scalingEvents: [],
+        series: {
+          cpuPercent: { state: "current", points: [] },
+          memoryPercent: { state: "current", points: [] },
+          desiredTasks: { state: "current", points: [] },
+          runningTasks: { state: "current", points: [] },
+          visible: { state: "current", points: [] },
+          oldestSeconds: { state: "current", points: [] },
+          imagesPerMinute: { state: "missing", points: [] },
+          failedAttempts: { state: "missing", points: [] },
+          processingP95Ms: { state: "missing", points: [] },
+        },
+      },
+    });
+  });
+
+  const out = await page.evaluate(async () => {
+    const first = await window.localClient.metrics();
+    let secondErr = 0;
+    try {
+      await window.localClient.metrics();
+    } catch (e) {
+      secondErr = (e as { status: number }).status;
+    }
+    const third = await window.localClient.metrics();
+    return { first, secondErr, third };
+  });
+
+  expect(out.first.waiting).toBe(120);
+  expect(out.first.capacity.running).toBe(2);
+  expect(out.secondErr).toBe(403);
+  expect(out.third.waiting).toBe(45);
+  expect(out.third.capacity.running).toBe(5);
+  expect(pollCount).toBe(3);
+});

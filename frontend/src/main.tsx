@@ -38,6 +38,7 @@ import {
 import {
   active,
   failed,
+  type Batch,
   type ImageJob,
   type LiveSample,
   type Metrics,
@@ -188,8 +189,14 @@ function App() {
     [liveHistory, setLiveHistory] = useState<LiveSample[]>([]),
     [metricsError, setMetricsError] = useState(""),
     [metricsUpdatedAt, setMetricsUpdatedAt] = useState(""),
-    [pollSeconds, setPollSeconds] = useState(5),
-    [metricsBusy, setMetricsBusy] = useState(false);
+    [metricsReceivedAt, setMetricsReceivedAt] = useState(0),
+    [staleClock, setStaleClock] = useState(() => Date.now()),
+    [pollSeconds, setPollSeconds] = useState(4),
+    [metricsBusy, setMetricsBusy] = useState(false),
+    [activeBatch, setActiveBatch] = useState(
+      () => sessionStorage.getItem("last-batch") ?? "",
+    ),
+    [batchProgress, setBatchProgress] = useState<Batch>();
   const [error, warn] = useState(""),
     [admission, allow] = useState(false),
     [loading, setLoading] = useState(false);
@@ -200,72 +207,83 @@ function App() {
   const errors = jobs.filter(failed).length;
   const open = (j: ImageJob) => choose(j.imageId);
   const version = useRef(0);
-  const monitoringActive = page.id === "monitoring";
+  const telemetryInFlight = useRef(false);
+  const lastJobsSyncAt = useRef(0);
+  const liveViewActive = page.id === "monitoring" || page.id === "upload";
+
+  const applyMetricsSnapshot = useCallback(
+    (m: Metrics, receivedMs: number) => {
+      if (!live && feed === "delayed") {
+        for (const series of Object.values(m.series)) {
+          series.state = "stale";
+          series.points = series.points.map((p) => ({
+            ...p,
+            at: new Date(Date.parse(p.at) - 600000).toISOString(),
+          }));
+        }
+      }
+      lastMetrics.current = { at: receivedMs, data: m };
+      setMetrics(m);
+      setMetricsUpdatedAt(m.observedAt);
+      setMetricsReceivedAt(receivedMs);
+      setStaleClock(receivedMs);
+      setMetricsError("");
+      setLiveHistory((prev) => {
+        const last = prev.at(-1);
+        if (last && last.at === m.observedAt) return prev;
+        const next: LiveSample = {
+          at: m.observedAt,
+          waiting: m.waiting,
+          inFlight: m.inFlight,
+          running: m.capacity.running,
+          desired: m.capacity.desired,
+          pending: m.capacity.pending,
+        };
+        return [...prev.slice(-119), next];
+      });
+    },
+    [feed],
+  );
+
   const refresh = useCallback(
     async function load(manual = false) {
       const current = ++version.current;
       if (manual) setLoading(true);
-      if (monitoringActive) setMetricsBusy(true);
-      let nextMetricsError = "";
       try {
         const fetchMetrics =
           !live ||
           manual ||
-          monitoringActive ||
+          liveViewActive ||
           Date.now() - lastMetrics.current.at >= 60000;
-        const [rows, m, h] = await Promise.all([
+        const [rows, mRes, h] = await Promise.all([
           collect(client),
           fetchMetrics
             ? client
                 .metrics()
-                .then((data) => {
-                  lastMetrics.current = { at: Date.now(), data };
-                  return data;
-                })
-                .catch((err) => {
-                  nextMetricsError =
-                    err instanceof ApiError && err.status === 403
-                      ? "Monitoring requires an operator account."
-                      : err instanceof ApiError
-                        ? err.message
-                        : "Could not refresh AWS telemetry.";
-                  return lastMetrics.current.data;
-                })
-            : Promise.resolve(lastMetrics.current.data),
+                .then((data) => ({ ok: true as const, data }))
+                .catch((err) => ({ ok: false as const, err }))
+            : Promise.resolve(
+                lastMetrics.current.data
+                  ? { ok: true as const, data: lastMetrics.current.data }
+                  : { ok: false as const, err: undefined },
+              ),
           client.health(),
         ]);
         if (current !== version.current) return;
-        if (!live && m && feed === "delayed") {
-          for (const series of Object.values(m.series)) {
-            series.state = "stale";
-            series.points = series.points.map((p) => ({
-              ...p,
-              at: new Date(Date.parse(p.at) - 600000).toISOString(),
-            }));
-          }
-        }
+        lastJobsSyncAt.current = Date.now();
         setJobs(rows);
         setLoaded(true);
-        if (m) {
-          setMetrics(m);
-          if (!nextMetricsError) {
-            setMetricsUpdatedAt(m.observedAt);
-            setLiveHistory((prev) => {
-              const last = prev.at(-1);
-              if (last && last.at === m.observedAt) return prev;
-              const next: LiveSample = {
-                at: m.observedAt,
-                waiting: m.waiting,
-                inFlight: m.inFlight,
-                running: m.capacity.running,
-                desired: m.capacity.desired,
-                pending: m.capacity.pending,
-              };
-              return [...prev.slice(-119), next];
-            });
-          }
+        if (mRes.ok) {
+          applyMetricsSnapshot(mRes.data, Date.now());
+        } else if (mRes.err) {
+          setMetricsError(
+            mRes.err instanceof ApiError && mRes.err.status === 403
+              ? "Monitoring requires an operator account."
+              : mRes.err instanceof ApiError
+                ? mRes.err.message
+                : "Could not refresh AWS telemetry.",
+          );
         }
-        setMetricsError(nextMetricsError);
         allow(h.admission === "open");
         warn("");
         if (!live && rows.some(active))
@@ -282,12 +300,59 @@ function App() {
             : "Could not read local data. Enable browser storage and refresh.",
         );
       } finally {
-        setMetricsBusy(false);
         if (manual) setTimeout(() => setLoading(false), 500);
       }
     },
-    [feed, monitoringActive],
+    [applyMetricsSnapshot, feed, liveViewActive],
   );
+
+  // Dedicated single-flight telemetry poller decoupled from slow gallery pagination
+  // so SQS queue depth, ECS capacity and autoscaling stay genuinely live every 4-5s.
+  const pollTelemetry = useCallback(async () => {
+    if (telemetryInFlight.current) return;
+    telemetryInFlight.current = true;
+    setMetricsBusy(true);
+    try {
+      if (live) await ensureSession().catch(() => undefined);
+      const [mRes, hRes, bRes] = await Promise.allSettled([
+        client.metrics(),
+        client.health(),
+        activeBatch ? client.progress(activeBatch) : Promise.resolve(undefined),
+      ]);
+      const nowMs = Date.now();
+      if (mRes.status === "fulfilled") {
+        applyMetricsSnapshot(mRes.value, nowMs);
+      } else {
+        const err = mRes.reason;
+        setMetricsError(
+          err instanceof ApiError && err.status === 403
+            ? "Monitoring requires an operator account."
+            : err instanceof ApiError
+              ? err.message
+              : "Could not reach live AWS telemetry.",
+        );
+      }
+      if (hRes.status === "fulfilled") {
+        allow(hRes.value.admission === "open");
+      }
+      if (bRes.status === "fulfilled" && bRes.value) {
+        setBatchProgress(bRes.value);
+      }
+      if (nowMs - lastJobsSyncAt.current >= 15000) {
+        lastJobsSyncAt.current = nowMs;
+        void collect(client)
+          .then((rows) => {
+            setJobs(rows);
+            setLoaded(true);
+            if (!live && rows.some(active)) void resume(() => void refresh());
+          })
+          .catch(() => undefined);
+      }
+    } finally {
+      telemetryInFlight.current = false;
+      setMetricsBusy(false);
+    }
+  }, [activeBatch, applyMetricsSnapshot, refresh]);
   useEffect(() => {
     function navigate() {
       route(location.hash);
@@ -307,27 +372,51 @@ function App() {
     function visible() {
       if (!document.hidden) {
         if (live) void ensureSession().catch(() => undefined);
-        void refresh();
+        if (liveViewActive) void pollTelemetry();
+        else void refresh();
       }
     }
-    const intervalMs =
-      monitoringActive && pollSeconds > 0
-        ? pollSeconds * 1000
-        : busy
-          ? live
-            ? 3000
-            : 650
-          : 60000;
-    const timer =
-      monitoringActive && pollSeconds === 0
-        ? undefined
-        : setInterval(visible, intervalMs);
+    const timer = liveViewActive
+      ? undefined
+      : setInterval(visible, busy ? (live ? 3000 : 650) : 60000);
     document.addEventListener("visibilitychange", visible);
     return () => {
       if (timer !== undefined) clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [refresh, busy, monitoringActive, pollSeconds]);
+  }, [refresh, busy, liveViewActive, pollTelemetry]);
+
+  useEffect(() => {
+    if (!liveViewActive || pollSeconds <= 0) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (cancelled) return;
+      timer = setTimeout(async () => {
+        if (cancelled) return;
+        if (!document.hidden) {
+          await pollTelemetry();
+        }
+        schedule();
+      }, pollSeconds * 1000);
+    };
+    void pollTelemetry().finally(schedule);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [liveViewActive, pollSeconds, pollTelemetry]);
+
+  useEffect(() => {
+    if (!liveViewActive || !metricsReceivedAt) return;
+    const clock = setInterval(() => setStaleClock(Date.now()), 1000);
+    return () => clearInterval(clock);
+  }, [liveViewActive, metricsReceivedAt]);
+
+  const staleSeconds =
+    metricsReceivedAt > 0
+      ? Math.max(0, Math.floor((staleClock - metricsReceivedAt) / 1000))
+      : undefined;
   const sidebar = (
     <>
       <div className="brand">
@@ -497,6 +586,23 @@ function App() {
                   refresh={refresh}
                   admitted={admission && !paused}
                   open={open}
+                  visible={page.id === "upload"}
+                  metrics={feed === "denied" ? undefined : metrics}
+                  liveHistory={liveHistory}
+                  batchProgress={batchProgress}
+                  onBatchChange={setActiveBatch}
+                  lastUpdated={metricsUpdatedAt || metrics?.observedAt}
+                  staleSeconds={staleSeconds}
+                  pollSeconds={pollSeconds}
+                  onPollChange={setPollSeconds}
+                  onRefreshNow={() => void pollTelemetry()}
+                  refreshing={loading || metricsBusy}
+                  apiError={
+                    feed === "denied"
+                      ? "Simulated operator telemetry disabled."
+                      : metricsError
+                  }
+                  isLive={live}
                 />
               </div>
               {(page.id === "gallery" || page.id === "failures") && (
@@ -523,9 +629,10 @@ function App() {
                     liveHistory={liveHistory}
                     admitted={admission && !paused}
                     lastUpdated={metricsUpdatedAt || metrics.observedAt}
+                    staleSeconds={staleSeconds}
                     pollSeconds={pollSeconds}
                     onPollChange={setPollSeconds}
-                    onRefreshNow={() => void refresh(true)}
+                    onRefreshNow={() => void pollTelemetry()}
                     refreshing={loading || metricsBusy}
                     apiError={metricsError}
                     isLive={live}
