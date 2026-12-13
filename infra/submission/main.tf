@@ -103,6 +103,6 @@ resource "aws_s3_bucket_policy" "web" {
     Resource  = [for key in sort(tolist(local.files)) : "${aws_s3_bucket.web.arn}/${key}"]
     Condition = { Bool = { "aws:SecureTransport" = "true" } }
   }] })
-  depends_on = [aws_s3_object.entry, aws_s3_bucket_public_access_block.web]
+  depends_on = [aws_s3_bucket_public_access_block.web]
 }
 output "public_url" { value = "https://${aws_s3_bucket.web.bucket_regional_domain_name}/index.html" }
