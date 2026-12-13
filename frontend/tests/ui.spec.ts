@@ -299,3 +299,22 @@ test("PNG and WebP decode locally, oversized header is rejected", async ({
   await page.getByRole("button", { name: /oversized.png.*Failed/i }).click();
   await expect(page.getByRole("dialog")).toContainText("PIXEL_LIMIT");
 });
+test("upload batch limit allows up to 1,000 files and rejects 1,001", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await page.locator(".drop").evaluate((target) => {
+    const data = new DataTransfer();
+    for (let i = 0; i < 1001; i++) {
+      data.items.add(
+        new File(["a"], `img-${i}.jpg`, { type: "image/jpeg" }),
+      );
+    }
+    target.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true }),
+    );
+  });
+  await expect(
+    page.getByText("Choose up to 1,000 files per local batch."),
+  ).toBeVisible();
+});

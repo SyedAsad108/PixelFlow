@@ -19,7 +19,7 @@ class Jobs:
     def __init__(self, db, table, bucket, cursors, daily_limit):
         self.db, self.table, self.bucket = db, table, bucket
         self.cursors, self.daily_limit = cursors, daily_limit
-        if not 1 <= daily_limit <= 2000:
+        if not 0 <= daily_limit <= 2000:
             raise ValueError("Invalid daily upload limit")
 
     def get(self, key):
@@ -60,7 +60,7 @@ class Jobs:
         rows = [self.owned(owner, key) for key in receipt["jobIds"]]
         # Re-sign only outstanding jobs and charge renewals against the same quota.
         count = sum(row["status"] == "PENDING" and now < row["uploadUntil"] for row in rows)
-        if count:
+        if self.daily_limit and count:
             update = self.quota(owner, now, count)["Update"]
             try:
                 self.db.update_item(**update)
@@ -119,10 +119,11 @@ class Jobs:
         receipt = self.put(
             {"imageId": receipt_id, "fingerprint": fingerprint, "jobIds": [r["imageId"] for r in rows]}
         )
+        controls = [receipt, anchor]
+        if self.daily_limit:
+            controls.append(self.quota(owner, now, len(files)))
         try:
-            self.db.transact_write_items(
-                TransactItems=[receipt, self.quota(owner, now, len(files)), anchor, *map(self.put, rows)]
-            )
+            self.db.transact_write_items(TransactItems=[*controls, *map(self.put, rows)])
         except ClientError as error:
             if error.response["Error"]["Code"] != "TransactionCanceledException":
                 raise
@@ -132,9 +133,9 @@ class Jobs:
                 return self.replay(winner, owner, fingerprint, now), False
             reasons = error.response.get("CancellationReasons", [])
             failures = {i for i, item in enumerate(reasons) if item.get("Code") == "ConditionalCheckFailed"}
-            if 1 in failures:
+            if self.daily_limit and 2 in failures:
                 raise Problem(429, "DAILY_LIMIT") from None
-            if batch and 2 in failures:
+            if batch and 1 in failures:
                 raise Problem(409, "BATCH_FULL") from None
             raise
         return rows, True

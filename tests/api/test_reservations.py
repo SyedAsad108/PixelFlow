@@ -56,15 +56,35 @@ def test_batch_append_owner_and_retry(app):
     assert progress["completionPercent"] == progress["notIndexed"] == 0
 
 
-def test_batch_overflow_and_quota_roll_back(app):
+def test_demo_multiple_batches_have_no_daily_limit(app):
+    app.jobs.daily_limit = 0
+    job_ids = set()
+    for group in range(5):
+        data = {"files": [file()] * 25}
+        key = f"demo-batch-request-{group}"
+        first = app.call(BATCH, data, key=key, expected=201)
+        ids = [item["imageId"] for item in first["items"]]
+        job_ids.update(ids)
+        again = app.call(BATCH, data, key=key)
+        assert [item["imageId"] for item in again["items"]] == ids
+        assert app.call(PROGRESS, path={"batchId": first["batchId"]})["total"] == 25
+    assert len(job_ids) == 125
+    assert not any(row["imageId"]["S"].startswith("quota:") for row in app.db.scan(TableName=TABLE)["Items"])
+
+
+@pytest.mark.parametrize("daily_limit", [0, 2])
+def test_batch_overflow_and_quota_roll_back(app, daily_limit):
     result = app.call(SINGLE, file(), expected=201)
     group = result["batchId"]
     app.db.update_item(TableName=TABLE, Key=encode({"imageId": "batch:" + group}),
                        UpdateExpression="SET jobCount = :n", ExpressionAttributeValues=encode({":n": 1000}))
     assert app.call(PROGRESS, path={"batchId": group})["notIndexed"] == 999
-    app.jobs.daily_limit = 2
+    app.jobs.daily_limit = daily_limit
     app.call(BATCH, {"files": [file()], "batchId": group}, key="client-request-002", expected=409)
     app.call(SINGLE, file(), key="client-request-003", expected=201)
+    if not daily_limit:
+        app.call(SINGLE, file(), key="client-request-004", expected=201)
+        return
     app.call(SINGLE, file(), key="client-request-004", expected=429)
     denied = app.api.handle(event(SINGLE, file(), key="client-request-004"))
     assert denied["headers"]["retry-after"] == str(18 * 3600)

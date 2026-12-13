@@ -55,11 +55,11 @@ export function Upload({
         error: validate(file),
       })),
     ];
-    if (next.length > 100) {
+    if (next.length > 1000) {
       warn(
         live
-          ? "Choose up to 100 files per batch."
-          : "Choose up to 100 files per local batch.",
+          ? "Choose up to 1,000 files per batch."
+          : "Choose up to 1,000 files per local batch.",
       );
       return;
     }
@@ -77,36 +77,49 @@ export function Upload({
     warn("");
     setBusy(true);
     const valid = files.flatMap((f, index) => (f.error ? [] : [index]));
+    const chunks: { offset: number; indices: number[] }[] = [];
+    for (let offset = 0; offset < valid.length; offset += 25) {
+      const indices = valid.slice(offset, offset + 25);
+      if (!indices.every((i) => files[i].id)) chunks.push({ offset, indices });
+    }
     let groupId = batch || undefined;
-    try {
-      for (let offset = 0; offset < valid.length; offset += 25) {
-        const chunk = valid.slice(offset, offset + 25);
-        if (chunk.every((i) => files[i].id)) continue;
-        keys.current[offset] ??= crypto.randomUUID();
-        const prepared = [];
-        for (const index of chunk)
-          prepared.push(await prepare(files[index].file));
-        const tickets = await client.transfer(
-          prepared,
-          keys.current[offset],
-          groupId,
-          (n, percent) =>
-            update((items) =>
-              items.map((f, i) => (i === chunk[n] ? { ...f, percent } : f)),
+    const runChunk = async (chunk: { offset: number; indices: number[] }) => {
+      keys.current[chunk.offset] ??= crypto.randomUUID();
+      const prepared = [];
+      for (const index of chunk.indices)
+        prepared.push(await prepare(files[index].file));
+      const tickets = await client.transfer(
+        prepared,
+        keys.current[chunk.offset],
+        groupId,
+        (n, percent) =>
+          update((items) =>
+            items.map((f, i) =>
+              i === chunk.indices[n] ? { ...f, percent } : f,
             ),
-        );
-        groupId = tickets[0].batchId;
-        sessionStorage.setItem("last-batch", groupId);
-        setBatch(groupId);
-        update((items) =>
-          items.map((f, i) =>
-            chunk.includes(i)
-              ? { ...f, id: tickets[chunk.indexOf(i)].imageId }
-              : f,
           ),
-        );
-        refresh();
-        if (live) window.setTimeout(refresh, 2400);
+      );
+      groupId = tickets[0].batchId;
+      sessionStorage.setItem("last-batch", groupId);
+      setBatch(groupId);
+      update((items) =>
+        items.map((f, i) =>
+          chunk.indices.includes(i)
+            ? { ...f, id: tickets[chunk.indices.indexOf(i)].imageId }
+            : f,
+        ),
+      );
+      refresh();
+      if (live) window.setTimeout(refresh, 2400);
+    };
+    try {
+      if (!groupId && chunks.length) {
+        await runChunk(chunks.shift()!);
+      }
+      // Serialize same-batch reservations to avoid DynamoDB anchor conflicts while
+      // httpClient uploads up to 4 S3 objects concurrently per chunk.
+      for (const next of chunks) {
+        await runChunk(next);
       }
     } catch (err) {
       warn(
@@ -121,6 +134,7 @@ export function Upload({
     }
   }
   const count = files.filter((f) => !f.error).length;
+  const uploaded = files.filter((f) => f.id).length;
   return (
     <>
       <section className="card pad">
@@ -175,7 +189,12 @@ export function Upload({
         {!!files.length && (
           <>
             <div className="flex items-center justify-between mt-6 mb-2">
-              <h2>{files.length} selected</h2>
+              <h2>
+                {files.length} selected
+                {count > 0 && (busy || uploaded > 0)
+                  ? ` · ${uploaded} of ${count} uploaded`
+                  : ""}
+              </h2>
               <button
                 className="action"
                 disabled={busy}

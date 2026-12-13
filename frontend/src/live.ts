@@ -1,5 +1,5 @@
 import { httpClient } from "./http";
-import { ApiError } from "./client";
+import { createSession } from "./session";
 
 export const live = true;
 const issuer =
@@ -7,8 +7,18 @@ const issuer =
 const callback =
   "https://pixelflow-dev-web-ae8b2ae7e6ad.s3.ap-south-1.amazonaws.com/index.html";
 const client_id = import.meta.env.VITE_POOL_CLIENT;
-let access = "";
-let until = 0;
+const listeners = new Set<() => void>();
+const session = createSession({
+  issuer,
+  clientId: client_id,
+  onExpired: () => listeners.forEach((fn) => fn()),
+});
+export function onSessionExpired(fn: () => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
 const encode = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
@@ -41,36 +51,23 @@ export async function signIn() {
 }
 export async function authenticate() {
   const search = new URLSearchParams(location.search);
-  if (!search.has("code") && !search.has("error")) return false;
+  if (!search.has("code") && !search.has("error")) {
+    return session.restore();
+  }
   history.replaceState({}, "", location.pathname);
   const flow = JSON.parse(sessionStorage.getItem("pf-login") ?? "null");
   sessionStorage.removeItem("pf-login");
   const code = search.get("code");
   if (!code || !flow?.state || flow.state !== search.get("state"))
     throw Error("Invalid login");
-  const response = await fetch(issuer + "/oauth2/token", {
-    method: "POST",
-    credentials: "omit",
-    redirect: "error",
-    cache: "no-store",
-    body: new URLSearchParams({
-      client_id,
-      grant_type: "authorization_code",
-      code,
-      code_verifier: flow.verifier,
-      redirect_uri: callback,
-    }),
-  });
-  if (!response.ok) throw Error("Login failed");
-  const token = await response.json();
-  if (!token.access_token || !(token.expires_in > 0))
-    throw Error("Missing token");
-  access = token.access_token;
-  until = Date.now() + token.expires_in * 1000;
+  await session.exchange(code, flow.verifier, callback);
   return true;
 }
+export async function ensureSession() {
+  return session.maintain();
+}
 export function signOut() {
-  access = "";
+  session.clear();
   sessionStorage.removeItem("last-batch");
   location.assign(
     issuer +
@@ -84,10 +81,7 @@ export const client = httpClient(
     "pixelflow-dev-originals-ae8b2ae7e6ad.s3.ap-south-1.amazonaws.com",
     "pixelflow-dev-thumbnails-ae8b2ae7e6ad.s3.ap-south-1.amazonaws.com",
   ],
-  async () => {
-    if (!access || Date.now() >= until) throw new ApiError(401);
-    return access;
-  },
+  (force) => session.token(force),
 );
 export async function resume() {
   throw Error("Offline only");

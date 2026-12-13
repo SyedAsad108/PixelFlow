@@ -148,3 +148,46 @@ def test_dependency_errors_fail_closed(app, monkeypatch, caplog, kind):
         monkeypatch.setattr(app.db, "get_item", Mock(side_effect=error))
     error = app.call(SINGLE, file(), expected=503)
     assert set(error) == {"code"} and "do-not-expose" not in caplog.text
+
+
+def test_multi_batch_over_100_images_end_to_end_when_quota_disabled(app, monkeypatch):
+    monkeypatch.delenv("ECS_AGENT_URI", raising=False)
+    monkeypatch.delenv("DEMO_PROCESSING_DELAY", raising=False)
+    app.jobs.daily_limit = 0
+    stream = BytesIO()
+    Image.new("RGB", (600, 400), "navy").save(stream, format="JPEG")
+    data = stream.getvalue()
+
+    # Upload 120 images across 2 logical batches (60 + 60, chunked at 25 per API request).
+    tickets = []
+    batch_ids = []
+    for b in range(2):
+        group_id = None
+        for c, count in enumerate((25, 25, 10)):
+            payload = {"files": [file(data, f"b{b}-c{c}-{n}.jpg") for n in range(count)]}
+            if group_id:
+                payload["batchId"] = group_id
+            chunk = app.call(BATCH, payload, key=f"multi-batch-{b}-chunk-{c}", expected=201)
+            group_id = chunk["batchId"]
+            tickets.extend(chunk["items"])
+        batch_ids.append(group_id)
+
+    assert len(tickets) == 120
+    assert len({t["imageId"] for t in tickets}) == 120
+    assert not any(row["imageId"]["S"].startswith("quota:") for row in app.db.scan(TableName=TABLE)["Items"])
+
+    for ticket in tickets:
+        results, sqs, _ = process(app, ticket, data, 1)
+        assert results == [True] and sqs.delete_message.call_count == 1
+
+    for group_id in batch_ids:
+        progress = app.call(PROGRESS, path={"batchId": group_id})
+        assert progress["total"] == 60
+        assert progress["counts"]["COMPLETED"] == 60
+        assert progress["completionPercent"] == 100
+
+    thumbs = app.s3.list_objects_v2(Bucket=OUTPUT)
+    assert thumbs["KeyCount"] == 120
+    for ticket in (tickets[0], tickets[-1]):
+        dl = app.call(THUMB, path={"imageId": ticket["imageId"]})
+        assert urlsplit(dl["url"]).path == f"/thumbnails/{ticket['imageId']}.jpg"
