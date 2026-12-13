@@ -7,6 +7,9 @@ inputs:
   stage:
     description: Fixed by the stage-specific reusable workflow
     required: true
+  enabled:
+    description: Release switch from the protected workflow
+    required: true
   scanned:
     description: Configuration digest from the isolated build
     required: false
@@ -25,7 +28,7 @@ runs:
       id: scope
       env:
         GH_TOKEN: ${{ github.token }}
-        ENABLED: ${{ vars.WORKER_RELEASE_ENABLED }}
+        ENABLED: ${{ inputs.enabled }}
         PROTECTED: ${{ github.ref_protected }}
         TARGET_ACCOUNT: ${{ inputs.account }}
         STAGE: ${{ inputs.stage }}

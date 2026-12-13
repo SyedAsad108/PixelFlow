@@ -15,8 +15,24 @@ variable "release_workflow_sha" {
   type        = string
   default     = ""
   validation {
-    condition     = !var.enable_worker_release || var.release_workflow_sha == "089a02d14f71fbec2bfb19530088c92d6003fe72"
+    condition     = !var.enable_worker_release || var.release_workflow_sha == "46cdc2b7cd7355991c99088ecf697437a4782b5c"
     error_message = "Release federation requires the exact reusable workflow commit pinned by deploy.yml."
+  }
+}
+
+# Supplied only by the independent Terraform administrator after checking the
+# registered definitions and ECR digests. Keep both baseline and candidate
+# approved throughout a rollout. GitHub dispatch inputs never populate this.
+variable "approved_worker_revisions" {
+  description = "Approved worker revision numbers. Empty locks deployment. At most two for rollout and rollback."
+  type        = set(number)
+  default     = []
+  nullable    = false
+  validation {
+    condition = length(var.approved_worker_revisions) <= 2 && alltrue([
+      for n in var.approved_worker_revisions : try(n > 0 && n == floor(n), false)
+    ])
+    error_message = "Supply at most two distinct positive integer worker revisions."
   }
 }
 
@@ -26,7 +42,11 @@ locals {
   # The repository's immutable subject prefix comes from actions/oidc/customization/sub.
   release_subject = "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production"
   ecs_prefix      = "arn:aws:ecs:${var.aws_region}:${var.expected_account_id}"
-  revisions       = "${local.ecs_prefix}:task-definition/${local.worker_name}:*"
+  # Registration needs the family pattern because ECS assigns the revision.
+  revisions = "${local.ecs_prefix}:task-definition/${local.worker_name}:*"
+  approved_worker_arns = [
+    for n in var.approved_worker_revisions : "${local.ecs_prefix}:task-definition/${local.worker_name}:${n}" if n != null
+  ]
   # Avoid pulling ECS, queues or the bootstrap revision into the IAM-only plan.
   release_service = "${local.ecs_prefix}:service/${local.prefix}/${local.worker_name}"
   release_ecr     = "arn:aws:ecr:${var.aws_region}:${var.expected_account_id}:repository/${local.worker_name}"
@@ -45,6 +65,37 @@ locals {
       Sid = "ReadWorker", Effect = "Allow", Action = "ecs:DescribeServices", Resource = local.release_service
     }
   ]
+
+  # Never render an empty IAM condition list. Explicit denies protect against
+  # broader grants even if a caller omits the workflow's session restriction.
+  deploy_updates = concat(
+    [for rule in [
+      { Sid = "BlockDeploymentUntilApproved", Effect = "Deny", Action = "ecs:UpdateService", Resource = "*" }
+    ] : rule if length(local.approved_worker_arns) == 0],
+    [
+      {
+        Sid = "DenyOtherServices", Effect = "Deny", Action = "ecs:UpdateService", NotResource = local.release_service
+      },
+      {
+        Sid       = "DenyMissingTaskDefinition", Effect = "Deny", Action = "ecs:UpdateService", Resource = local.release_service
+        Condition = { Null = { "ecs:task-definition" = "true" } }
+      }
+    ],
+    [for rule in [
+      {
+        Sid       = "DenyUnapprovedWorkerRevisions", Effect = "Deny", Action = "ecs:UpdateService", Resource = local.release_service
+        Condition = { ArnNotEquals = { "ecs:task-definition" = local.approved_worker_arns } }
+      },
+      {
+        Sid = "UpdateOnlyApprovedWorkerRevisions", Effect = "Allow", Action = "ecs:UpdateService", Resource = local.release_service
+        Condition = {
+          ArnEquals    = { "ecs:task-definition" = local.approved_worker_arns }
+          BoolIfExists = { "ecs:enable-execute-command" = "false" }
+          StringEquals = { "aws:RequestedRegion" = var.aws_region }
+        }
+      }
+    ] : rule if length(local.approved_worker_arns) > 0]
+  )
 
   # IAM enforces these grants even when the caller supplies no session policy.
   release_statements = {
@@ -78,13 +129,6 @@ locals {
     ])
     deploy = concat(local.release_reads, [
       {
-        Sid = "UpdateWorker", Effect = "Allow", Action = "ecs:UpdateService", Resource = local.release_service
-        Condition = {
-          ArnLike      = { "ecs:task-definition" = local.revisions }
-          BoolIfExists = { "ecs:enable-execute-command" = "false" }
-        }
-      },
-      {
         Sid       = "ListClusterTasks", Effect = "Allow", Action = "ecs:ListTasks", Resource = "*"
         Condition = { ArnEquals = { "ecs:cluster" = "${local.ecs_prefix}:cluster/${local.prefix}" } }
       },
@@ -96,7 +140,7 @@ locals {
         Sid      = "RuntimeLimits", Effect = "Allow", Action = "logs:GetLogEvents"
         Resource = "arn:aws:logs:${var.aws_region}:${var.expected_account_id}:log-group:/ecs/${local.worker_name}:log-stream:ecs/worker/*"
       }
-    ])
+    ], local.deploy_updates)
   }
 }
 
