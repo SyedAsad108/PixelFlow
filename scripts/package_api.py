@@ -41,7 +41,7 @@ def package():
         archive.extractall(tmp)
         subprocess.run([sys.executable, "-I", "-S", "-c",
                         "import sys; sys.path.insert(0,sys.argv[1]); from backend.api import "
-                        "handler, ROUTES; assert callable(handler) and len(ROUTES)==10", tmp], check=True)
+                        "handler, ROUTES; assert callable(handler) and len(ROUTES)==11", tmp], check=True)
     print("Packaged imports OK. Bytes", OUTPUT.stat().st_size, "SHA256",
           hashlib.sha256(OUTPUT.read_bytes()).hexdigest())
 

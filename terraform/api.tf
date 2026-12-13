@@ -32,7 +32,7 @@ locals {
   api         = local.api_enabled ? toset(["api"]) : toset([])
   api_zip     = "${path.module}/../artifacts/api.zip"
   api_name    = "${local.prefix}-api"
-  endpoints   = toset(["GET /health", "GET /metrics", "GET /images", "GET /failures", "GET /images/{imageId}", "GET /images/{imageId}/thumbnail", "GET /batches/{batchId}", "POST /images/upload-url", "POST /uploads", "POST /uploads/batch"])
+  endpoints   = toset(["GET /health", "GET /metrics", "GET /images", "GET /failures", "GET /images/{imageId}", "GET /images/{imageId}/thumbnail", "GET /batches/{batchId}", "POST /batches/{batchId}", "POST /images/upload-url", "POST /uploads", "POST /uploads/batch"])
 }
 
 resource "aws_s3_bucket_cors_configuration" "browser" {

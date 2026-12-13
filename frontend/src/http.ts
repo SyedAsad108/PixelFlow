@@ -1,8 +1,8 @@
 import { ApiError, type Client, type Prepared, type Transfer } from "./client";
 import type { ImageJob, Ticket, Page, Health, Metrics, Batch } from "./types";
 
-const PUT_CONCURRENCY = 4;
-const MAX_RETRIES = 4;
+const PUT_CONCURRENCY = 8;
+const MAX_RETRIES = 5;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function retryDelay(attempt: number, header?: string | null) {
@@ -110,6 +110,7 @@ export function httpClient(
     key: string,
     batch: string | undefined,
     progress: Transfer,
+    onSettled?: (result: import("./types").TransferResult) => void,
   ) {
     const single = files.length === 1 && !batch;
     const reserve = async () =>
@@ -147,7 +148,13 @@ export function httpClient(
         const ticket = tickets[i];
         const put = ticket.upload;
         if (!put) {
-          if (ticket.status === "PENDING") throw new ApiError(410);
+          if (
+            ticket.status === "PENDING" ||
+            ticket.status === "UPLOAD_FAILED" ||
+            ticket.status === "EXPIRED"
+          ) {
+            throw new ApiError(ticket.status === "PENDING" ? 410 : 409);
+          }
           progress(i, 100);
           return;
         }
@@ -189,12 +196,12 @@ export function httpClient(
           progress(i, 100);
           return;
         }
-        if (
-          status === 412 &&
-          (await detail(ticket.imageId)).status !== "PENDING"
-        ) {
-          progress(i, 100);
-          return;
+        if (status === 412) {
+          const row = await detail(ticket.imageId);
+          if (row.status !== "PENDING" || Boolean(row.uploadedAt)) {
+            progress(i, 100);
+            return;
+          }
         }
         if (status === 403 && !renewed) {
           renewed = true;
@@ -210,17 +217,47 @@ export function httpClient(
       throw new ApiError(503);
     }
     let cursor = 0;
+    const outcomes: (Error | null)[] = Array(files.length).fill(null);
     const workers = Array.from(
       { length: Math.min(PUT_CONCURRENCY, files.length) },
       async () => {
         while (true) {
           const i = cursor++;
           if (i >= files.length) return;
-          await sendOne(i, files[i].file);
+          try {
+            await sendOne(i, files[i].file);
+          } catch (error) {
+            outcomes[i] = error instanceof Error ? error : Error(String(error));
+          }
         }
       },
     );
     await Promise.all(workers);
+    const uploadedIds: string[] = [];
+    const failedIds: string[] = [];
+    const failures: { index: number; imageId: string; message: string }[] = [];
+    outcomes.forEach((err, i) => {
+      const id = tickets[i].imageId;
+      if (err) {
+        failedIds.push(id);
+        failures.push({ index: i, imageId: id, message: err.message });
+      } else {
+        uploadedIds.push(id);
+      }
+    });
+    const result = {
+      tickets,
+      batchId: tickets[0].batchId,
+      uploadedIds,
+      failedIds,
+      failures,
+    };
+    onSettled?.(result);
+    if (failures.length > 0) {
+      const firstErr = outcomes[failures[0].index]!;
+      Object.assign(firstErr, { partial: result });
+      throw firstErr;
+    }
     return tickets;
   }
   return {
@@ -233,6 +270,11 @@ export function httpClient(
     metrics: () => api<Metrics>("/metrics"),
     health: () => api<Health>("/health"),
     progress: (id) => api<Batch>("/batches/" + encodeURIComponent(id)),
+    confirm: (id, uploadedIds, failedIds) =>
+      api<Batch>("/batches/" + encodeURIComponent(id), {
+        uploadedIds,
+        failedIds,
+      }),
     detail,
     media,
     transfer,

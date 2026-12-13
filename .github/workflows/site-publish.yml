@@ -55,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ENABLED: ${{ vars.WORKER_RELEASE_ENABLED }}
-          HASH: e4f3d7f80c1d7bf9929d22180abf06d61fd0dec6620666f4b1649ba057f2c2b6
+          HASH: fb3c3feb623ed0be372c11b2dddd2f982011be0ec662c9d3cac19072a4d7e267
         run: |
           test "$GITHUB_REPOSITORY" = SyedAsad108/PixelFlow
           test "$GITHUB_REF" = refs/heads/main

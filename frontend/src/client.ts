@@ -6,6 +6,7 @@ import type {
   Metrics,
   Page,
   Ticket,
+  TransferResult,
 } from "./types";
 export type Transfer = (index: number, percent: number) => void;
 export type Prepared = { file: File; info: Descriptor };
@@ -13,6 +14,11 @@ export interface Client {
   list(failures: boolean, cursor?: string): Promise<Page>;
   detail(id: string): Promise<ImageJob>;
   progress(id: string): Promise<Batch>;
+  confirm?(
+    id: string,
+    uploadedIds: string[],
+    failedIds: string[],
+  ): Promise<Batch>;
   metrics(): Promise<Metrics>;
   health(): Promise<Health>;
   media(job: ImageJob, original: boolean): Promise<Blob>;
@@ -21,6 +27,7 @@ export interface Client {
     key: string,
     batch: string | undefined,
     progress: Transfer,
+    onSettled?: (result: TransferResult) => void,
   ): Promise<Ticket[]>;
 }
 
@@ -97,7 +104,7 @@ export async function collect(client: Client, failures = false) {
     const page = await client.list(failures, cursor);
     for (const job of page.items) map.set(job.imageId, job);
     cursor = page.nextCursor ?? undefined;
-    if (cursor && (seen.has(cursor) || seen.size >= 500))
+    if (cursor && (seen.has(cursor) || seen.size >= 2500))
       throw Error("Could not load all pages. Refresh to try again.");
     if (cursor) seen.add(cursor);
   } while (cursor);

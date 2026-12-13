@@ -93,11 +93,11 @@ def parse_body(event):
     request_id = headers.get("idempotency-key", "")
     require(re.fullmatch(r"[a-zA-Z0-9_-]{16,80}", request_id), 400, "INVALID_IDEMPOTENCY_KEY")
     raw = event.get("body")
-    require(isinstance(raw, str) and len(raw) <= 32768, 400, "INVALID_BODY")
+    require(isinstance(raw, str) and len(raw) <= 98304, 400, "INVALID_BODY")
     try:
         if event.get("isBase64Encoded"):
             raw = base64.b64decode(raw, validate=True).decode()
-        require(len(raw.encode()) <= 24576, 413, "BODY_TOO_LARGE")
+        require(len(raw.encode()) <= 65536, 413, "BODY_TOO_LARGE")
         data = json.loads(raw, object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
         raise Problem(400, "INVALID_JSON") from None
@@ -113,7 +113,7 @@ def validate_files(data, batch):
         files = data["files"]
     else:
         files = [data]
-    require(isinstance(files, list) and 1 <= len(files) <= 25, 400, "INVALID_BATCH_SIZE")
+    require(isinstance(files, list) and 1 <= len(files) <= 50, 400, "INVALID_BATCH_SIZE")
     for item in files:
         require(isinstance(item, dict) and set(item) == {"filename", "contentType", "size", "sha256"})
         name, mime = item["filename"], item["contentType"]
@@ -140,6 +140,20 @@ def validate_files(data, batch):
         require(item["size"] <= LIMIT, 413, "BYTE_LIMIT")
         require(isinstance(item["sha256"], str) and IMAGE.fullmatch(item["sha256"]), 400, "INVALID_CHECKSUM")
     return files
+
+
+def validate_confirm(data):
+    require(set(data) <= {"uploadedIds", "failedIds"} and bool(data))
+    uploaded = data.get("uploadedIds", [])
+    failed = data.get("failedIds", [])
+    require(isinstance(uploaded, list) and isinstance(failed, list))
+    require(1 <= len(uploaded) + len(failed) <= 50, 400, "INVALID_BATCH_SIZE")
+    for seq in (uploaded, failed):
+        for item in seq:
+            require(isinstance(item, str) and IMAGE.fullmatch(item), 400, "INVALID_REQUEST")
+    require(len(set(uploaded)) == len(uploaded) and len(set(failed)) == len(failed))
+    require(not (set(uploaded) & set(failed)))
+    return uploaded, failed
 
 
 def public_job(row, now):

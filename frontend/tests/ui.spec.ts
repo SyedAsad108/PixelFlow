@@ -310,13 +310,13 @@ test("PNG and WebP decode locally, oversized header is rejected", async ({
   await page.getByRole("button", { name: /oversized.png.*Failed/i }).click();
   await expect(page.getByRole("dialog")).toContainText("PIXEL_LIMIT");
 });
-test("upload batch limit allows up to 1,000 files and rejects 1,001", async ({
+test("upload batch limit allows up to 10,000 files and rejects 10,001", async ({
   page,
 }) => {
   await visit(page, "upload");
   await page.locator(".drop").evaluate((target) => {
     const data = new DataTransfer();
-    for (let i = 0; i < 1001; i++) {
+    for (let i = 0; i < 10000; i++) {
       data.items.add(
         new File(["a"], `img-${i}.jpg`, { type: "image/jpeg" }),
       );
@@ -325,8 +325,19 @@ test("upload batch limit allows up to 1,000 files and rejects 1,001", async ({
       new DragEvent("drop", { dataTransfer: data, bubbles: true }),
     );
   });
+  await expect(page.getByText(/10,000 selected/)).toBeVisible();
   await expect(
-    page.getByText("Choose up to 1,000 files per local batch."),
+    page.getByRole("button", { name: "Upload 10000 images" }),
+  ).toBeEnabled();
+  await page.locator(".drop").evaluate((target) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["a"], "img-10000.jpg", { type: "image/jpeg" }));
+    target.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true }),
+    );
+  });
+  await expect(
+    page.getByText("Choose up to 10,000 files per local batch."),
   ).toBeVisible();
 });
 test("upload page integrates live 4-stage pipeline, previews and auto-polls without reload", async ({
@@ -387,4 +398,21 @@ test("all application routes share the global dark theme", async ({ page }) => {
     expect(colors.card).toBe("rgb(16, 24, 45)");
     expect(colors.selectBg).toBe("rgb(21, 30, 54)");
   }
+});
+test("current batch metrics stay strictly separated from overall workspace totals", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  const currentPanel = page.getByLabel("Current batch metrics");
+  const workspacePanel = page.getByLabel("Overall workspace totals");
+  await expect(currentPanel).toBeVisible();
+  await expect(workspacePanel).toBeVisible();
+  // Before starting a new batch, Current Batch must report 0 (never lifetime fixture completed count).
+  await expect(currentPanel.locator(".scope-cell").nth(0)).toContainText("0");
+  await expect(currentPanel.locator(".scope-cell").nth(8)).toContainText("0");
+  // Meanwhile Overall Workspace reports seeded fixture totals separately.
+  await expect(workspacePanel).toContainText("14");
+  await expect(
+    page.getByLabel("Autoscaling policy details"),
+  ).toContainText("SQS visible ≥ 51");
 });

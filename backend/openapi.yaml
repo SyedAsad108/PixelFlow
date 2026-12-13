@@ -123,6 +123,23 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Progress' }
         default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: confirmBatchUploads
+      parameters:
+        - $ref: '#/components/parameters/RequestKey'
+        - $ref: '#/components/parameters/BatchId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmBatch' }
+      responses:
+        '200':
+          description: Reconciled batch progress after S3 transfer confirmation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progress' }
+        default: { $ref: '#/components/responses/Error' }
   /failures:
     get:
       operationId: listFailures
@@ -228,8 +245,20 @@ components:
         files:
           type: array
           minItems: 1
-          maxItems: 25
+          maxItems: 50
           items: { $ref: '#/components/schemas/File' }
+    ConfirmBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        uploadedIds:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ImageId' }
+        failedIds:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/ImageId' }
     Ticket:
       type: object
       additionalProperties: false
@@ -268,7 +297,7 @@ components:
         items:
           type: array
           minItems: 1
-          maxItems: 25
+          maxItems: 50
           items: { $ref: '#/components/schemas/Ticket' }
     Download:
       type: object
@@ -303,6 +332,19 @@ components:
         processingStartedAt: { $ref: '#/components/schemas/Instant' }
         completedAt: { $ref: '#/components/schemas/Instant' }
         failedAt: { $ref: '#/components/schemas/Instant' }
+    WorkspaceSummary:
+      type: object
+      additionalProperties: false
+      required: [total, uploaded, awaitingUpload, queued, processing, completed, failed, remaining]
+      properties:
+        total: { $ref: '#/components/schemas/Count' }
+        uploaded: { $ref: '#/components/schemas/Count' }
+        awaitingUpload: { $ref: '#/components/schemas/Count' }
+        queued: { $ref: '#/components/schemas/Count' }
+        processing: { $ref: '#/components/schemas/Count' }
+        completed: { $ref: '#/components/schemas/Count' }
+        failed: { $ref: '#/components/schemas/Count' }
+        remaining: { $ref: '#/components/schemas/Count' }
     Page:
       type: object
       additionalProperties: false
@@ -315,13 +357,22 @@ components:
         nextCursor:
           type: [string, 'null']
           description: Continue until null even for an empty filtered page.
+        workspace: { $ref: '#/components/schemas/WorkspaceSummary' }
     Progress:
       type: object
       additionalProperties: false
-      required: [batchId, total, counts, notIndexed, completionPercent]
+      required: [batchId, total, accepted, uploaded, awaitingUpload, queued, processing, completed, failed, remaining, counts, notIndexed, completionPercent]
       properties:
         batchId: { $ref: '#/components/schemas/BatchId' }
-        total: { type: integer, minimum: 1, maximum: 1000 }
+        total: { type: integer, minimum: 1, maximum: 10000 }
+        accepted: { type: integer, minimum: 1, maximum: 10000 }
+        uploaded: { $ref: '#/components/schemas/Count' }
+        awaitingUpload: { $ref: '#/components/schemas/Count' }
+        queued: { $ref: '#/components/schemas/Count' }
+        processing: { $ref: '#/components/schemas/Count' }
+        completed: { $ref: '#/components/schemas/Count' }
+        failed: { $ref: '#/components/schemas/Count' }
+        remaining: { $ref: '#/components/schemas/Count' }
         notIndexed: { $ref: '#/components/schemas/Count' }
         completionPercent: { type: number, minimum: 0, maximum: 100 }
         counts:

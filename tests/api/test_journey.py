@@ -191,3 +191,72 @@ def test_multi_batch_over_100_images_end_to_end_when_quota_disabled(app, monkeyp
     for ticket in (tickets[0], tickets[-1]):
         dl = app.call(THUMB, path={"imageId": ticket["imageId"]})
         assert urlsplit(dl["url"]).path == f"/thumbnails/{ticket['imageId']}.jpg"
+
+
+def test_current_batch_reconciles_partial_retry_duplicate_dlq_without_mixing_lifetime(app, monkeypatch):
+    monkeypatch.delenv("ECS_AGENT_URI", raising=False)
+    monkeypatch.delenv("DEMO_PROCESSING_DELAY", raising=False)
+    app.jobs.daily_limit = 0
+    stream = BytesIO()
+    Image.new("RGB", (600, 400), "teal").save(stream, format="JPEG")
+    valid_bytes = stream.getvalue()
+
+    # Create a completed historical batch first so lifetime totals != current batch totals.
+    hist = app.call(BATCH, {"files": [file(valid_bytes, f"hist-{i}.jpg") for i in range(3)]}, key="hist-batch-key-0001", expected=201)
+    for t in hist["items"]:
+        res, _, _ = process(app, t, valid_bytes, 1)
+        assert res == [True]
+
+    # Now reserve a 4-image current batch: 1 completed (with duplicate delivery), 1 retrying -> DLQ failed, 1 awaitingUpload, 1 UPLOAD_FAILED.
+    cur = app.call(
+        BATCH,
+        {"files": [file(valid_bytes, "ok.jpg"), file(b"bad", "bad.jpg"), file(valid_bytes, "pending.jpg"), file(valid_bytes, "err.jpg")]},
+        key="cur-batch-key-0001",
+        expected=201,
+    )
+    bid = cur["batchId"]
+    ok_ticket, bad_ticket, pending_ticket, err_ticket = cur["items"]
+
+    app.call(
+        "POST /batches/{batchId}",
+        {"uploadedIds": [ok_ticket["imageId"], bad_ticket["imageId"]], "failedIds": [err_ticket["imageId"]]},
+        key="cur-confirm-0001",
+        path={"batchId": bid},
+    )
+    # Complete ok_ticket twice (duplicate SQS event) -> still counts as 1 completed.
+    res_ok, sqs_ok, _ = process(app, ok_ticket, valid_bytes, 2)
+    assert res_ok == [True, True] and sqs_ok.delete_message.call_count == 2
+    # Fail bad_ticket twice -> RETRYING without inflating failed count yet.
+    res_bad, sqs_bad, bad_upload = process(app, bad_ticket, b"bad", 2)
+    assert res_bad == [False, False] and sqs_bad.delete_message.assert_not_called() is None
+
+    mid = app.call(PROGRESS, path={"batchId": bid})
+    assert mid["accepted"] == 4
+    assert mid["uploaded"] == 2
+    assert mid["awaitingUpload"] == 1
+    assert mid["queued"] == 0
+    assert mid["processing"] == 1
+    assert mid["completed"] == 1
+    assert mid["failed"] == 1
+    assert mid["remaining"] == 2
+    assert mid["counts"]["RETRYING"] == 1
+
+    # DLQ redrive observation marks bad_ticket FAILED once even on duplicate reconcile calls.
+    assert app.store.reconcile(bad_upload, "dlq-1") == "FAILED"
+    assert app.store.reconcile(bad_upload, "dlq-dup") == "FAILED"
+
+    end = app.call(PROGRESS, path={"batchId": bid})
+    assert end["completed"] == 1
+    assert end["failed"] == 2
+    assert end["processing"] == 0
+    assert end["remaining"] == 1
+
+    page = app.call("GET /images")
+    ws = page["workspace"]
+    assert ws["total"] == 7
+    assert ws["uploaded"] == 5
+    assert ws["awaitingUpload"] == 1
+    assert ws["completed"] == 4
+    assert ws["failed"] == 2
+    assert ws["processing"] == 0
+    assert ws["remaining"] == 1
