@@ -20,10 +20,13 @@ def test_signed_reservation_and_replay(app):
     assert query["X-Amz-Expires"] == ["300"]
     assert query["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
     assert query["X-Amz-SignedHeaders"] == [
-        "content-length;content-type;host;if-none-match;x-amz-checksum-sha256"]
+        "content-length;content-type;host;if-none-match;x-amz-checksum-sha256"
+    ]
     assert transfer["headers"]["If-None-Match"] == "*"
-    assert transfer["headers"]["x-amz-checksum-sha256"] == base64.b64encode(
-        bytes.fromhex(req["sha256"])).decode()
+    assert (
+        transfer["headers"]["x-amz-checksum-sha256"]
+        == base64.b64encode(bytes.fromhex(req["sha256"])).decode()
+    )
     assert transfer["contentLength"] == 3
     row = app.jobs.get(result["imageId"])
     assert row["originalKey"] == parsed.path[1:]
@@ -76,8 +79,12 @@ def test_demo_multiple_batches_have_no_daily_limit(app):
 def test_batch_overflow_and_quota_roll_back(app, daily_limit):
     result = app.call(SINGLE, file(), expected=201)
     group = result["batchId"]
-    app.db.update_item(TableName=TABLE, Key=encode({"imageId": "batch:" + group}),
-                       UpdateExpression="SET jobCount = :n", ExpressionAttributeValues=encode({":n": 10000}))
+    app.db.update_item(
+        TableName=TABLE,
+        Key=encode({"imageId": "batch:" + group}),
+        UpdateExpression="SET jobCount = :n",
+        ExpressionAttributeValues=encode({":n": 10000}),
+    )
     assert app.call(PROGRESS, path={"batchId": group})["notIndexed"] == 9999
     app.jobs.daily_limit = daily_limit
     app.call(BATCH, {"files": [file()], "batchId": group}, key="client-request-002", expected=409)
@@ -94,22 +101,43 @@ def test_batch_overflow_and_quota_roll_back(app, daily_limit):
     app.call(SINGLE, file(), key="client-request-004", expected=201)
 
 
-@pytest.mark.parametrize("field,value,status", [
-    ("size", True, 400), ("size", 0, 400), ("size", 1.5, 400), ("size", 26214401, 413),
-    ("contentType", "text/html", 400), ("contentType", "image/png", 400),
-    ("filename", "x/evil.jpg", 400), ("filename", "a\\b.jpg", 400),
-    ("filename", "invalid\x00.jpg", 400), ("filename", "p\u202egpj.jpg", 400),
-    ("filename", "\ud800.jpg", 400), ("filename", "abc", 400), ("filename", ".jpg", 400),
-    ("sha256", "bad", 400), ("ownerId", "bob", 400), ("originalBucket", OUTPUT, 400),
-])
+@pytest.mark.parametrize(
+    "field,value,status",
+    [
+        ("size", True, 400),
+        ("size", 0, 400),
+        ("size", 1.5, 400),
+        ("size", 26214401, 413),
+        ("contentType", "text/html", 400),
+        ("contentType", "image/png", 400),
+        ("filename", "x/evil.jpg", 400),
+        ("filename", "a\\b.jpg", 400),
+        ("filename", "invalid\x00.jpg", 400),
+        ("filename", "p\u202egpj.jpg", 400),
+        ("filename", "\ud800.jpg", 400),
+        ("filename", "abc", 400),
+        ("filename", ".jpg", 400),
+        ("sha256", "bad", 400),
+        ("ownerId", "bob", 400),
+        ("originalBucket", OUTPUT, 400),
+    ],
+)
 def test_reject_input_before_writes(app, field, value, status):
     app.call(SINGLE, {**file(), field: value}, expected=status)
     app.monitor.ecs.describe_services.assert_not_called()
     assert app.db.scan(TableName=TABLE)["Count"] == 0
 
 
-@pytest.mark.parametrize("data", [{"files": []}, {"files": [file()] * 51}, {"files": [file(), {}]},
-                                  {"files": [file()], "batchId": "bad"}, {"files": "bad"}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"files": []},
+        {"files": [file()] * 51},
+        {"files": [file(), {}]},
+        {"files": [file()], "batchId": "bad"},
+        {"files": "bad"},
+    ],
+)
 def test_reject_batch(app, data):
     app.call(BATCH, data, expected=400)
     assert app.db.scan(TableName=TABLE)["Count"] == 0
@@ -182,4 +210,10 @@ def test_confirm_uploads_separates_reserved_uploaded_failed_and_replays_safely(a
     )
     assert refused_overwrite["uploaded"] == 2
     assert refused_overwrite["failed"] == 1
-    app.call("POST /batches/{batchId}", {"uploadedIds": [ids[0]]}, user="bob", path={"batchId": group}, expected=404)
+    app.call(
+        "POST /batches/{batchId}",
+        {"uploadedIds": [ids[0]]},
+        user="bob",
+        path={"batchId": group},
+        expected=404,
+    )

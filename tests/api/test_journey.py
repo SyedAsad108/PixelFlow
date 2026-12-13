@@ -1,4 +1,5 @@
 """Use real Pillow + worker + boto3 expressions, simulated queues, S3 and DynamoDB."""
+
 import hashlib
 import json
 from io import BytesIO
@@ -22,18 +23,28 @@ def process(app, ticket, data, attempts):
     key = urlsplit(ticket["upload"]["url"]).path[1:]
     obj = app.s3.put_object(Bucket=SOURCE, Key=key, Body=data, ContentType="image/jpeg")
     tag = obj["ETag"].strip('"')
-    record = {"eventSource": "aws:s3", "eventName": "ObjectCreated:Put",
-              "eventTime": "2026-12-13T06:01:00Z",
-              "s3": {"bucket": {"name": SOURCE},
-                     "object": {"key": key, "size": len(data), "eTag": tag}}}
+    record = {
+        "eventSource": "aws:s3",
+        "eventName": "ObjectCreated:Put",
+        "eventTime": "2026-12-13T06:01:00Z",
+        "s3": {"bucket": {"name": SOURCE}, "object": {"key": key, "size": len(data), "eTag": tag}},
+    }
     sqs = Mock()
-    worker = Worker(sqs, "mock", Storage(app.s3, SOURCE, OUTPUT, "123456789012"),
-                    ImageConfig(), app.store, 120)
+    worker = Worker(
+        sqs, "mock", Storage(app.s3, SOURCE, OUTPUT, "123456789012"), ImageConfig(), app.store, 120
+    )
     results = []
     for attempt in range(1, attempts + 1):
-        results.append(worker.handle({"MessageId": "message", "ReceiptHandle": "local",
-                                      "Body": json.dumps({"Records": [record]}),
-                                      "Attributes": {"ApproximateReceiveCount": str(attempt)}}))
+        results.append(
+            worker.handle(
+                {
+                    "MessageId": "message",
+                    "ReceiptHandle": "local",
+                    "Body": json.dumps({"Records": [record]}),
+                    "Attributes": {"ApproximateReceiveCount": str(attempt)},
+                }
+            )
+        )
     return results, sqs, Upload(key, tag)
 
 
@@ -108,8 +119,7 @@ def test_owner_isolation_old_rows_and_cursor_binding(app):
     left = app.call("GET /images", query=query)
     cursor = left["nextCursor"]
     right = app.call("GET /images", query={**query, "cursor": cursor})
-    assert {r["imageId"] for r in left["items"] + right["items"]} == {
-        r["imageId"] for r in first["items"]}
+    assert {r["imageId"] for r in left["items"] + right["items"]} == {r["imageId"] for r in first["items"]}
     app.call("GET /images", user="bob", query={"cursor": cursor}, expected=400)
     app.call("GET /failures", query={"cursor": cursor}, expected=400)
     app.call("GET /images", query={"cursor": "xx" + cursor[2:]}, expected=400)
@@ -202,7 +212,12 @@ def test_current_batch_reconciles_partial_retry_duplicate_dlq_without_mixing_lif
     valid_bytes = stream.getvalue()
 
     # Create a completed historical batch first so lifetime totals != current batch totals.
-    hist = app.call(BATCH, {"files": [file(valid_bytes, f"hist-{i}.jpg") for i in range(3)]}, key="hist-batch-key-0001", expected=201)
+    hist = app.call(
+        BATCH,
+        {"files": [file(valid_bytes, f"hist-{i}.jpg") for i in range(3)]},
+        key="hist-batch-key-0001",
+        expected=201,
+    )
     for t in hist["items"]:
         res, _, _ = process(app, t, valid_bytes, 1)
         assert res == [True]
@@ -210,7 +225,14 @@ def test_current_batch_reconciles_partial_retry_duplicate_dlq_without_mixing_lif
     # Now reserve a 4-image current batch: 1 completed (with duplicate delivery), 1 retrying -> DLQ failed, 1 awaitingUpload, 1 UPLOAD_FAILED.
     cur = app.call(
         BATCH,
-        {"files": [file(valid_bytes, "ok.jpg"), file(b"bad", "bad.jpg"), file(valid_bytes, "pending.jpg"), file(valid_bytes, "err.jpg")]},
+        {
+            "files": [
+                file(valid_bytes, "ok.jpg"),
+                file(b"bad", "bad.jpg"),
+                file(valid_bytes, "pending.jpg"),
+                file(valid_bytes, "err.jpg"),
+            ]
+        },
         key="cur-batch-key-0001",
         expected=201,
     )
@@ -220,7 +242,6 @@ def test_current_batch_reconciles_partial_retry_duplicate_dlq_without_mixing_lif
     app.call(
         "POST /batches/{batchId}",
         {"uploadedIds": [ok_ticket["imageId"], bad_ticket["imageId"]], "failedIds": [err_ticket["imageId"]]},
-        key="cur-confirm-0001",
         path={"batchId": bid},
     )
     # Complete ok_ticket twice (duplicate SQS event) -> still counts as 1 completed.
@@ -258,5 +279,11 @@ def test_current_batch_reconciles_partial_retry_duplicate_dlq_without_mixing_lif
     assert ws["awaitingUpload"] == 1
     assert ws["completed"] == 4
     assert ws["failed"] == 2
+
+    failures = app.call("GET /failures")
+    assert {item["imageId"]: item["status"] for item in failures["items"]} == {
+        bad_ticket["imageId"]: "FAILED",
+        err_ticket["imageId"]: "UPLOAD_FAILED",
+    }
     assert ws["processing"] == 0
     assert ws["remaining"] == 1

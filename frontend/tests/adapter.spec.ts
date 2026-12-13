@@ -398,6 +398,8 @@ test("partial chunk transfer reports exact S3 uploadedIds and failedIds and conf
   page,
 }) => {
   let confirmedPayload: { uploadedIds?: string[]; failedIds?: string[] } | undefined;
+  let confirmContentType = "";
+  let confirmIdempKey = "";
   await page.route("https://api.invalid/**", async (route) => {
     const req = route.request();
     const url = req.url();
@@ -429,6 +431,8 @@ test("partial chunk transfer reports exact S3 uploadedIds and failedIds and conf
     }
     if (url.endsWith(`/batches/${"d".repeat(32)}`) && req.method() === "POST") {
       confirmedPayload = req.postDataJSON();
+      confirmContentType = req.headers()["content-type"] ?? "";
+      confirmIdempKey = req.headers()["idempotency-key"] ?? "";
       return route.fulfill({
         json: {
           batchId: "d".repeat(32),
@@ -504,7 +508,31 @@ test("partial chunk transfer reports exact S3 uploadedIds and failedIds and conf
   expect(outcome.settled?.failedIds).toHaveLength(1);
   expect(confirmedPayload?.uploadedIds).toHaveLength(3);
   expect(confirmedPayload?.failedIds).toHaveLength(1);
+  expect(confirmContentType).toBe("application/json");
+  expect(confirmIdempKey).toMatch(/^[a-zA-Z0-9_-]{16,80}$/);
   expect(outcome.progress.uploaded).toBe(3);
   expect(outcome.progress.completed).toBe(0);
   expect(outcome.progress.failed).toBe(1);
+});
+test("httpClient bounds simultaneous API invocations to stay below Lambda concurrency limit", async ({
+  page,
+}) => {
+  let activeApi = 0;
+  let peakApi = 0;
+  await page.route("https://api.invalid/**", async (route) => {
+    activeApi++;
+    peakApi = Math.max(peakApi, activeApi);
+    await new Promise((r) => setTimeout(r, 40));
+    activeApi--;
+    await route.fulfill({ json: { status: "ok", admission: "open" } });
+  });
+  const count = await page.evaluate(async () => {
+    const res = await Promise.all(
+      Array.from({ length: 12 }, () => window.localClient.health()),
+    );
+    return res.length;
+  });
+  expect(count).toBe(12);
+  expect(peakApi).toBeGreaterThan(1);
+  expect(peakApi).toBeLessThanOrEqual(4);
 });

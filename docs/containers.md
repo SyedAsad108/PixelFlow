@@ -44,10 +44,10 @@ docker build --platform linux/amd64 --provenance=false --progress=plain -t pixel
 docker run --rm --network none --read-only pixelflow-worker:phase5 --help
 & $python -m pip install -r requirements-dev.txt
 & $python -m pytest tests/unit -q -W error
-& $python -u -m tests.integration.phase5_local --run-live
+& $python -u -m tests.integration.docker_worker_local --run-live
 ```
 
-The [local verifier](../tests/integration/phase5_local.py) uses STS GetFederationToken with a 15-minute session narrowed to the project queue, one input key, one output key and one DynamoDB item. It passes that temporary session over stdin to the child process without copying a profile into Docker. The caller must support GetFederationToken. The test compares the real JPEG, verifies the acknowledgment and sends Docker stop. It removes its S3 fixtures. See [the build](evidence/phase-5-build.txt) and [container result](evidence/phase-5-local.txt).
+The [local verifier](../tests/integration/docker_worker_local.py) uses STS GetFederationToken with a 15-minute session narrowed to the project queue, one input key, one output key and one DynamoDB item. It passes that temporary session over stdin to the child process without copying a profile into Docker. The caller must support GetFederationToken. The test compares the real JPEG, verifies the acknowledgment and sends Docker stop. It removes its S3 fixtures. See [the build](evidence/phase-5-build.txt) and [container result](evidence/phase-5-local.txt).
 
 ## Bootstrap and release
 
@@ -90,10 +90,10 @@ aws ecs describe-services --cluster pixelflow-dev --services pixelflow-dev-worke
 aws logs tail /ecs/pixelflow-dev-worker --since 10m
 ```
 
-Expect one desired, one running and zero pending. The [live acceptance test](../tests/integration/phase5.py) is an explicit, supervised action. It uploads 102 small images, stops one specific test task with StopTask, waits for ECS to replace it and cleans up that run's S3 files. It needs approval before running. It does not change service capacity.
+Expect one desired, one running and zero pending. The [live acceptance test](../tests/integration/ecs_service_e2e.py) is an explicit, supervised action. It uploads 102 small images, stops one specific test task with StopTask, waits for ECS to replace it and cleans up that run's S3 files. It needs approval before running. It does not change service capacity.
 
 ```powershell
-& $python -u -m tests.integration.phase5 --run-live
+& $python -u -m tests.integration.ecs_service_e2e --run-live
 $LASTEXITCODE
 ```
 

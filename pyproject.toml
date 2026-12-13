@@ -5,5 +5,6 @@ line-length = 110
 [tool.mypy]
 python_version = "3.12"
 platform = "linux"
+explicit_package_bases = true
 check_untyped_defs = true
 ignore_missing_imports = true

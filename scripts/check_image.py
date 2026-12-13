@@ -99,8 +99,12 @@ def check(sha, export=None):
         archive = Path(tmp) / "image.tar"
         subprocess.run(["docker", "save", "-o", str(archive), tag], check=True)
         with tarfile.open(archive) as tar:
-            (record,) = json.load(tar.extractfile("manifest.json"))
-            config = tar.extractfile(record["Config"]).read()
+            mf = tar.extractfile("manifest.json")
+            assert mf is not None
+            (record,) = json.load(mf)
+            cfg_entry = tar.extractfile(record["Config"])
+            assert cfg_entry is not None
+            config = cfg_entry.read()
             if digest != "sha256:" + hashlib.sha256(config).hexdigest():
                 raise ValueError("Saved configuration does not match Docker inspection")
         result = subprocess.check_output(

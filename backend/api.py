@@ -100,7 +100,7 @@ class Api:
             payload = {"batchId": rows[0]["batchId"], "items": signed} if batch else signed[0]
             return response(201 if created else 200, payload)
         if route == "POST /batches/{batchId}":
-            _, data = parse_body(event)
+            _, data = parse_body(event, require_key=False)
             uploaded_ids, failed_ids = validate_confirm(data)
             group = (event.get("pathParameters") or {}).get("batchId")
             require(isinstance(group, str) and BATCH.fullmatch(group), 404, "NOT_FOUND")

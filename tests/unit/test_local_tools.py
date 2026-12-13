@@ -43,8 +43,20 @@ def test_batch_100(tmp_path):
 
 @pytest.mark.parametrize("complexity", ["solid", "textured", "noise"])
 def test_seed_and_dimensions(tmp_path, complexity):
-    args = ("--count", "1", "--width", "42", "--height", "89", "--layout", "fixed",
-            "--formats", "png", "--complexity", complexity)
+    args = (
+        "--count",
+        "1",
+        "--width",
+        "42",
+        "--height",
+        "89",
+        "--layout",
+        "fixed",
+        "--formats",
+        "png",
+        "--complexity",
+        complexity,
+    )
     first, second, other = [
         generate(tmp_path / name, *args, "--seed", seed)[0]
         for name, seed in [("a", "7"), ("b", "7"), ("c", "8")]
@@ -59,8 +71,10 @@ def test_seed_and_dimensions(tmp_path, complexity):
 def test_corrupt_dataset(tmp_path):
     run("load-testing/generate_corrupted.py", "--output", tmp_path)
     expected = {
-        "empty.png": "EMPTY_IMAGE", "random.jpg": "INVALID_IMAGE",
-        "text.jpg": "INVALID_IMAGE", "truncated.jpg": "INVALID_IMAGE",
+        "empty.png": "EMPTY_IMAGE",
+        "random.jpg": "INVALID_IMAGE",
+        "text.jpg": "INVALID_IMAGE",
+        "truncated.jpg": "INVALID_IMAGE",
         "invalid-header.png": "INVALID_IMAGE",
     }
     assert {file.name for file in tmp_path.iterdir()} == expected.keys()

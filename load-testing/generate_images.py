@@ -36,8 +36,7 @@ def main() -> None:
     parser.add_argument("--width", type=int, default=800)
     parser.add_argument("--height", type=int, default=600)
     parser.add_argument("--layout", choices=("mixed", "fixed"), default="mixed")
-    parser.add_argument("--formats", nargs="+", type=str.upper, choices=EXTENSIONS,
-                        default=list(EXTENSIONS))
+    parser.add_argument("--formats", nargs="+", type=str.upper, choices=EXTENSIONS, default=list(EXTENSIONS))
     parser.add_argument("--complexity", choices=("solid", "textured", "noise"), default="textured")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()

@@ -120,7 +120,9 @@ def run_load_test(total: int = TOTAL_IMAGES) -> dict:
             s3.create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": REGION})
         sqs = session.client("sqs")
         dlq_url = sqs.create_queue(QueueName="local-dlq")["QueueUrl"]
-        dlq_arn = sqs.get_queue_attributes(QueueUrl=dlq_url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+        dlq_arn = sqs.get_queue_attributes(QueueUrl=dlq_url, AttributeNames=["QueueArn"])["Attributes"][
+            "QueueArn"
+        ]
         queue_url = sqs.create_queue(
             QueueName="local-jobs",
             Attributes={
@@ -148,7 +150,7 @@ def run_load_test(total: int = TOTAL_IMAGES) -> dict:
         # Reserve across multiple batches (500 + 500 = 1,000), 25 images per chunk with bounded concurrency.
         lock = threading.Lock()
 
-        def reserve_chunk(batch_idx: int, chunk_idx: int, count: int, batch_id: str | None) -> list[dict]:
+        def reserve_chunk(batch_idx: int, chunk_idx: int, count: int, batch_id: str | None) -> dict:
             files = [
                 {
                     "filename": f"img-{batch_idx}-{chunk_idx}-{i}.jpg",
@@ -175,17 +177,14 @@ def run_load_test(total: int = TOTAL_IMAGES) -> dict:
         num_batches = math.ceil(total / BATCH_SIZE)
         for b in range(num_batches):
             remaining = min(BATCH_SIZE, total - b * BATCH_SIZE)
-            chunk_sizes = [
-                min(CHUNK_SIZE, remaining - offset) for offset in range(0, remaining, CHUNK_SIZE)
-            ]
+            chunk_sizes = [min(CHUNK_SIZE, remaining - offset) for offset in range(0, remaining, CHUNK_SIZE)]
             first = reserve_chunk(b, 0, chunk_sizes[0], None)
             group_id = first["batchId"]
             batch_ids.append(group_id)
             tickets.extend(first["items"])
             with ThreadPoolExecutor(max_workers=2) as pool:
                 futs = [
-                    pool.submit(reserve_chunk, b, c + 1, sz, group_id)
-                    for c, sz in enumerate(chunk_sizes[1:])
+                    pool.submit(reserve_chunk, b, c + 1, sz, group_id) for c, sz in enumerate(chunk_sizes[1:])
                 ]
                 for fut in futs:
                     tickets.extend(fut.result()["items"])
@@ -262,16 +261,11 @@ def run_load_test(total: int = TOTAL_IMAGES) -> dict:
 
         # Verify DynamoDB & S3 state.
         pag = db.get_paginator("scan")
-        rows = [
-            item
-            for page in pag.paginate(TableName=TABLE)
-            for item in page["Items"]
-        ]
+        rows = [item for page in pag.paginate(TableName=TABLE) for item in page["Items"]]
         completed = [r for r in rows if r.get("status", {}).get("S") == "COMPLETED"]
         quota_rows = [r for r in rows if r["imageId"]["S"].startswith("quota:")]
         thumbs = sum(
-            len(p.get("Contents", []))
-            for p in s3.get_paginator("list_objects_v2").paginate(Bucket=OUTPUT)
+            len(p.get("Contents", [])) for p in s3.get_paginator("list_objects_v2").paginate(Bucket=OUTPUT)
         )
 
         total_seconds = round(t_done - t0, 3)

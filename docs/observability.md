@@ -30,7 +30,7 @@ The informational backlog alarm checks for at least 50 waiting messages. The age
 
 ### Queries and permissions
 
-In Mumbai, open **CloudWatch → Logs Insights → Saved queries → pixelflow-dev**. Set the UTC window to the batch time and select the worker log group. `failures` lists failed attempts. Copy an image ID into `image` in place of `REPLACE_IMAGE_ID`. Use `retries` for the last attempt, `workers` for count and latency per worker, `activity` for worker comparison by minute, `throughput` for batch completions per minute and `latency` for mean and P95 by batch. The [verification command](../tests/integration/cloudwatch.py) reads the actual saved definitions and adds a batch filter. After logs expire, use the local JSON and exported charts.
+In Mumbai, open **CloudWatch → Logs Insights → Saved queries → pixelflow-dev**. Set the UTC window to the batch time and select the worker log group. `failures` lists failed attempts. Copy an image ID into `image` in place of `REPLACE_IMAGE_ID`. Use `retries` for the last attempt, `workers` for count and latency per worker, `activity` for worker comparison by minute, `throughput` for batch completions per minute and `latency` for mean and P95 by batch. The [verification command](../tests/integration/cloudwatch_dashboard.py) reads the actual saved definitions and adds a batch filter. After logs expire, use the local JSON and exported charts.
 
 For example, run this in Logs Insights on the worker group during retention.
 
@@ -57,7 +57,7 @@ AWS lists allowances for three dashboards with up to 50 metrics each, ten qualif
 
 ## Repeat a supervised demonstration
 
-Use PowerShell 7 in the repository. Open the [existing environment](containers.md#open-the-existing-environment) in both terminals. Use the same private local Terraform state, default profile, expected account and Mumbai region. Do not use an empty backend. Stop any competing consumers. Keep the DLQ reconciler off while testing. Review the preflight checks in [phase6.py](../tests/integration/phase6.py). Use a new evidence directory for a repeat run.
+Use PowerShell 7 in the repository. Open the [existing environment](containers.md#open-the-existing-environment) in both terminals. Use the same private local Terraform state, default profile, expected account and Mumbai region. Do not use an empty backend. Stop any competing consumers. Keep the DLQ reconciler off while testing. Review the preflight checks in [monitoring_alarms.py](../tests/integration/monitoring_alarms.py). Use a new evidence directory for a repeat run.
 
 ```powershell
 terraform -chdir=terraform fmt -check -recursive
@@ -74,7 +74,7 @@ Starting from the verified idle Phase 6 stack, expect nine additions and two upd
 ```powershell
 $demo = Join-Path $privateDir ("demo-" + (Get-Date -Format yyyyMMdd-HHmmss))
 New-Item -ItemType Directory -Path $demo
-& $python -u -m tests.integration.phase6 --run-live | Tee-Object "$demo/run.txt"
+& $python -u -m tests.integration.monitoring_alarms --run-live | Tee-Object "$demo/run.txt"
 ```
 
 After the backlog is visible, allow about one minute for sampling, then apply the approved plan in terminal one with `terraform -chdir=terraform apply "$planPath"`. The test waits up to 12 minutes for startup. Open [the live dashboard](https://ap-south-1.console.aws.amazon.com/cloudwatch/home?region=ap-south-1#dashboards/dashboard/pixelflow-dev). Watch the queue drain, inspect the two retrying jobs and wait roughly six minutes for native SQS redrive. Expect 100 acknowledgments, two FAILED items after three attempts each, and deletion of only this batch's 102 originals and 100 thumbnails. If interrupted, preserve inputs for retries and inspect the printed prefix before any manual cleanup.
@@ -84,7 +84,7 @@ Allow CloudWatch time to publish the increased DLQ count. In terminal two, use t
 ```powershell
 $run = Get-Content "$demo/run.txt" | Select-Object -Index 1 | ConvertFrom-Json
 $start = ([datetimeoffset]$run.start).ToUniversalTime().ToString('o')
-& $python -m tests.integration.cloudwatch --start $start --batch $run.batch --baseline $run.dlqBaseline --output "$demo/results.json" --charts "$demo/charts"
+& $python -m tests.integration.cloudwatch_dashboard --start $start --batch $run.batch --baseline $run.dlqBaseline --output "$demo/results.json" --charts "$demo/charts"
 ```
 
 Expect 15 populated chart series, seven successful queries, six failed attempts and a passing verification. This uses an isolated window of at most one hour. Save the evidence before removing the dashboard. If the verification fails, examine timestamps and service health promptly and use the approved shutdown plan to avoid ongoing charges.

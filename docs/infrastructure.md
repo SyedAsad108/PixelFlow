@@ -78,12 +78,12 @@ Only after **explicit approval** of that plan, the deployment command is `terraf
 
 ## Verify event delivery
 
-The [opt-in script](../tests/integration/phase2.py) runs against the deployed stack. Use it only on isolated, idle Phase 2 queues with no worker or competing tests. Receiving even an unrelated message changes its visibility and receive count. The script stops on unrecognized records and never purges queues. Keep the same configured shell in `terraform/`.
+The [opt-in integration script](../tests/integration/s3_sqs_events.py) runs against the deployed AWS stack. Use it only on isolated, idle queues with no worker or competing tests. Receiving even an unrelated message changes its visibility and receive count. The script stops on unrecognized records and never purges queues. Keep the same configured shell in `terraform/`.
 
 ```powershell
 $python = '..\.venv\Scripts\python.exe'
 & $python -m pip install -r ../tests/integration/requirements.txt
-& $python ../tests/integration/phase2.py --run-live
+& $python ../tests/integration/s3_sqs_events.py --run-live
 $LASTEXITCODE
 terraform plan -detailed-exitcode
 $LASTEXITCODE
@@ -99,7 +99,7 @@ Allow several minutes. Boto3 makes signed AWS API calls and Pillow creates tiny 
 6. Receive a different event three times, shortening only that message's visibility to two seconds each time. Confirm real SQS redrive, inspect the matching DLQ event and remove that disposable message. Queue defaults stay unchanged.
 7. Check for residual events and remove the 14 objects under this run's unique prefix. On interruption, inspect only the printed prefix and its matching events before retrying. Do not clear other workloads.
 
-From the repository root, `& .\.venv\Scripts\python.exe -m pytest tests/unit -q` includes [nine offline tests](../tests/unit/test_phase2.py) for record decoding, isolation, redrive, visibility and cleanup. They use mocks and do not launch the live script.
+From the repository root, `& .\.venv\Scripts\python.exe -m pytest tests/unit -q` includes [offline unit tests](../tests/unit/test_s3_sqs_events.py) for record decoding, isolation, redrive, visibility and cleanup. They use mocks and do not launch the live script.
 
 ## Permissions and troubleshooting
 
@@ -114,3 +114,60 @@ From the repository root, `& .\.venv\Scripts\python.exe -m pytest tests/unit -q`
 Keep the private state and export redacted evidence first, including DynamoDB rows and DLQ evidence. Verify account, region and `terraform state list`. Check both buckets for retained data and empty only approved, disposable project objects. Inspect `terraform plan -destroy`. Running `terraform destroy` requires separate explicit approval. Verify empty state and confirm the project buckets, queues, DynamoDB table and monthly budget no longer exist in AWS. Preserve the evidence. No destroy operation is part of Phase 2 verification.
 
 Further reading includes [S3 destination permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/grant-destinations-permissions-to-s3.html), [visibility timeout](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html), [Standard DLQ retention](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-dead-letter-queues.html) and [Terraform mock tests](https://developer.hashicorp.com/terraform/language/tests/mocking).
+
+---
+
+## Remote S3 State Bootstrap & Safe Migration Plan
+
+[infra/state/main.tf](../infra/state/main.tf) defines an isolated, versioned, AES256-encrypted S3 state bucket using Terraform 1.11+ native S3 state locking (`use_lockfile = true`, no extra DynamoDB lock table cost) and `prevent_destroy = true`. For account `184375956977` in `ap-south-1`, the deterministic bucket name is **`pixelflow-state-3e859613ce2c2181`**.
+
+### Step 1 · Create verified local backups before any migration
+
+```powershell
+$backupDir = "$env:LOCALAPPDATA\PixelFlow\dev\state-backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
+New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+Copy-Item "$env:LOCALAPPDATA\PixelFlow\dev\terraform-data\terraform.tfstate" "$backupDir\dev.terraform.tfstate"
+Copy-Item "$env:LOCALAPPDATA\PixelFlow\dev\submission\web\terraform-data\terraform.tfstate" "$backupDir\site.terraform.tfstate"
+Get-FileHash "$backupDir\*.tfstate" -Algorithm SHA256 | Format-Table -AutoSize
+```
+
+### Step 2 · Apply the approved `infra/state` bootstrap plan (6 additions, 0 changes, 0 deletions)
+
+Creates:
+- `aws_s3_bucket.state` (`pixelflow-state-3e859613ce2c2181`, `force_destroy = false`)
+- `aws_s3_bucket_public_access_block.state` (all 4 public blocks enabled)
+- `aws_s3_bucket_versioning.state` (`Enabled`)
+- `aws_s3_bucket_ownership_controls.state` (`BucketOwnerEnforced`)
+- `aws_s3_bucket_server_side_encryption_configuration.state` (`AES256`)
+- `aws_s3_bucket_policy.state` (`DenyPlainHTTP`)
+
+### Step 3 · Switch backend blocks & migrate state cleanly without recreating resources
+
+After approving the change to replace `backend "local" {}` with `backend "s3" {}` in `terraform/versions.tf` and `infra/submission/main.tf`, pass partial non-secret backend configs locally (`dev.s3.tfbackend` / `site.s3.tfbackend`, kept outside Git so CI `terraform init -backend=false` continues passing):
+
+```hcl
+# dev.s3.tfbackend (kept locally outside Git)
+bucket              = "pixelflow-state-3e859613ce2c2181"
+region              = "ap-south-1"
+key                 = "dev/terraform.tfstate"
+encrypt             = true
+use_lockfile        = true
+allowed_account_ids = ["184375956977"]
+```
+
+Migrate state without modifying any live AWS resource, then verify zero drift (`exit code 0`):
+
+```powershell
+$env:TF_DATA_DIR = "$env:LOCALAPPDATA\PixelFlow\dev\terraform-data"
+terraform -chdir=terraform init -migrate-state -backend-config="dev.s3.tfbackend"
+terraform -chdir=terraform plan -detailed-exitcode -var="budget_email=$email" -var="cursor_key=$cursor" ...
+# Must exit 0 ("No changes") — proving zero duplicate resources or replacement!
+```
+
+On any second workstation with `pixelflow-temporary` credentials, run `terraform init -backend-config="dev.s3.tfbackend"` to share the locked remote state immediately.
+
+### Clean Recreation Procedure (Fresh Environment / Account)
+
+1. Bootstrap `infra/state` in the target account/region and record its `proposed_backend` output.
+2. Provision ECR first (`terraform -chdir=terraform apply -target=aws_ecr_repository.worker`), publish & scan the worker container image via Trivy, then run a full `terraform plan` + `apply` (`run_worker=true`, `worker_mode=auto`).
+3. Package the 11-route Lambda zip (`python scripts/package_api.py`), build the live Vite bundle (`npm --prefix frontend run build -- --mode live`), deploy `infra/submission` OIDC trust + S3 bucket policy, and dispatch `Release frontend` (`site.yml`).

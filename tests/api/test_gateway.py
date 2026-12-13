@@ -19,8 +19,9 @@ def test_auth_required_on_every_route(app):
     app.monitor.ecs.describe_services.assert_not_called()
 
 
-@pytest.mark.parametrize("claim,value", [("iss", "other"), ("aud", "other"), ("exp", "0"),
-                                         ("exp", "yesterday"), ("sub", "")])
+@pytest.mark.parametrize(
+    "claim,value", [("iss", "other"), ("aud", "other"), ("exp", "0"), ("exp", "yesterday"), ("sub", "")]
+)
 def test_invalid_identity(app, claim, value):
     req = event("GET /images")
     req["requestContext"]["authorizer"]["jwt"]["claims"][claim] = value
@@ -68,11 +69,15 @@ def test_operator_metrics_current_stale_missing_partial(app, monkeypatch):
     monitor.cw = app.session.client("cloudwatch")
     monitor.ecs = app.session.client("ecs")
     monitor.scaling = app.session.client("application-autoscaling")
-    with Stubber(monitor.sqs) as sqs, Stubber(monitor.cw) as cw, Stubber(monitor.ecs) as ecs, Stubber(
-        monitor.scaling
-    ) as scaling:
-        ecs.add_response("describe_services", {"services": [
-            {"runningCount": 2, "desiredCount": 3, "pendingCount": 1}]})
+    with (
+        Stubber(monitor.sqs) as sqs,
+        Stubber(monitor.cw) as cw,
+        Stubber(monitor.ecs) as ecs,
+        Stubber(monitor.scaling) as scaling,
+    ):
+        ecs.add_response(
+            "describe_services", {"services": [{"runningCount": 2, "desiredCount": 3, "pendingCount": 1}]}
+        )
         scaling.add_response(
             "describe_scalable_targets",
             {
@@ -107,17 +112,36 @@ def test_operator_metrics_current_stale_missing_partial(app, monkeypatch):
                 ]
             },
         )
-        sqs.add_response("get_queue_attributes", {"Attributes": {
-            "ApproximateNumberOfMessages": "48", "ApproximateNumberOfMessagesNotVisible": "2"}})
+        sqs.add_response(
+            "get_queue_attributes",
+            {
+                "Attributes": {
+                    "ApproximateNumberOfMessages": "48",
+                    "ApproximateNumberOfMessagesNotVisible": "2",
+                }
+            },
+        )
         sqs.add_response("get_queue_attributes", {"Attributes": {"ApproximateNumberOfMessages": "13"}})
 
         def point(name, value, age, status="Complete"):
-            return {"Id": name, "Timestamps": [datetime.fromtimestamp(app.now.value - age, UTC)],
-                    "Values": [value], "StatusCode": status}
+            return {
+                "Id": name,
+                "Timestamps": [datetime.fromtimestamp(app.now.value - age, UTC)],
+                "Values": [value],
+                "StatusCode": status,
+            }
 
-        cw.add_response("get_metric_data", {"MetricDataResults": [
-            point("cpuPercent", 79.1, 120), point("memoryPercent", 9.1, 600),
-            point("runningTasks", 2, 60), point("processingP95Ms", 140, 120, "PartialData")]})
+        cw.add_response(
+            "get_metric_data",
+            {
+                "MetricDataResults": [
+                    point("cpuPercent", 79.1, 120),
+                    point("memoryPercent", 9.1, 600),
+                    point("runningTasks", 2, 60),
+                    point("processingP95Ms", 140, 120, "PartialData"),
+                ]
+            },
+        )
         req = event("GET /metrics")
         req["requestContext"]["authorizer"]["jwt"]["scopes"] = ["pixelflow/metrics"]
         claims = req["requestContext"]["authorizer"]["jwt"]["claims"]
@@ -142,10 +166,20 @@ def test_operator_metrics_current_stale_missing_partial(app, monkeypatch):
 
 
 def test_cold_start_defaults_closed_and_requires_secure_cursor_parameter(app, monkeypatch, caplog):
-    settings = dict(AWS_REGION=REGION, CURSOR_PARAMETER="/local/cursor", DYNAMODB_TABLE=TABLE,
-                    INPUT_BUCKET=SOURCE, OUTPUT_BUCKET=OUTPUT, QUEUE_URL=app.monitor.queue,
-                    DLQ_URL=app.monitor.dlq, ECS_CLUSTER="test", ECS_SERVICE="local",
-                    ENVIRONMENT="test", JWT_ISSUER=ISSUER, JWT_AUDIENCE=AUDIENCE)
+    settings = dict(
+        AWS_REGION=REGION,
+        CURSOR_PARAMETER="/local/cursor",
+        DYNAMODB_TABLE=TABLE,
+        INPUT_BUCKET=SOURCE,
+        OUTPUT_BUCKET=OUTPUT,
+        QUEUE_URL=app.monitor.queue,
+        DLQ_URL=app.monitor.dlq,
+        ECS_CLUSTER="test",
+        ECS_SERVICE="local",
+        ENVIRONMENT="test",
+        JWT_ISSUER=ISSUER,
+        JWT_AUDIENCE=AUDIENCE,
+    )
     for name, value in settings.items():
         monkeypatch.setenv(name, value)
     for name in ("ALLOW_UPLOADS", "DAILY_UPLOAD_LIMIT"):

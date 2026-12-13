@@ -2,6 +2,7 @@ import { ApiError, type Client, type Prepared, type Transfer } from "./client";
 import type { ImageJob, Ticket, Page, Health, Metrics, Batch } from "./types";
 
 const PUT_CONCURRENCY = 8;
+const API_CONCURRENCY = 4;
 const MAX_RETRIES = 5;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -34,6 +35,21 @@ export function httpClient(
       throw Error("Untrusted storage location.");
     return raw;
   };
+  // Respect the AWS account Lambda concurrency cap across simultaneous Gallery thumbnails & polls.
+  let activeApi = 0;
+  const apiQueue: (() => void)[] = [];
+  const acquireApiSlot = async () => {
+    if (activeApi < API_CONCURRENCY) {
+      activeApi++;
+      return;
+    }
+    await new Promise<void>((resolve) => apiQueue.push(resolve));
+  };
+  const releaseApiSlot = () => {
+    const next = apiQueue.shift();
+    if (next) next();
+    else activeApi = Math.max(0, activeApi - 1);
+  };
   async function api<T>(
     path: string,
     body?: unknown,
@@ -45,11 +61,14 @@ export function httpClient(
         Authorization: "Bearer " + (await token(forceToken)),
       };
       forceToken = false;
-      if (key) {
+      if (body !== undefined) {
         headers["Content-Type"] = "application/json";
+      }
+      if (key) {
         headers["Idempotency-Key"] = key;
       }
       let response: Response;
+      await acquireApiSlot();
       try {
         response = await fetch(origin + path, {
           headers,
@@ -61,10 +80,12 @@ export function httpClient(
           credentials: "omit",
         });
       } catch {
+        releaseApiSlot();
         if (attempt + 1 >= MAX_RETRIES) throw new ApiError(503);
         await sleep(retryDelay(attempt));
         continue;
       }
+      releaseApiSlot();
       if (response.status === 401 && attempt === 0) {
         forceToken = true;
         continue;
@@ -271,10 +292,14 @@ export function httpClient(
     health: () => api<Health>("/health"),
     progress: (id) => api<Batch>("/batches/" + encodeURIComponent(id)),
     confirm: (id, uploadedIds, failedIds) =>
-      api<Batch>("/batches/" + encodeURIComponent(id), {
-        uploadedIds,
-        failedIds,
-      }),
+      api<Batch>(
+        "/batches/" + encodeURIComponent(id),
+        {
+          uploadedIds,
+          failedIds,
+        },
+        "confirm-" + crypto.randomUUID(),
+      ),
     detail,
     media,
     transfer,

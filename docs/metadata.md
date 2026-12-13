@@ -82,10 +82,10 @@ terraform -chdir=terraform test
 
 Expect 13 metadata tests, 89 total Python tests and eight Terraform mock runs. Moto emulates DynamoDB locally for conditional expressions. It is a development-only dependency. Tests cover stolen and expired claims, stale writers, retries, partial messages, S3 checksum conflicts, failed commits, heartbeat and retained DLQ messages.
 
-To repeat the [live test](../tests/integration/phase4.py), stop both processes first. Use the idle development stack, empty project buckets, empty main queue and default image settings. The test targets its own prefix and skips earlier DLQ fixtures. It can temporarily hide an earlier message while inspecting its key. Each run retains a fresh batch and one additional failure.
+To repeat the [live DLQ and lease recovery test](../tests/integration/dlq_lease_recovery.py), stop both processes first. Use the idle development stack, empty project buckets, empty main queue and default image settings. The test targets its own prefix and skips earlier DLQ fixtures. It can temporarily hide an earlier message while inspecting its key. Each run retains a fresh batch and one additional failure.
 
 ```powershell
-& $python -u -m tests.integration.phase4 --run-live
+& $python -u -m tests.integration.dlq_lease_recovery --run-live
 $LASTEXITCODE
 ```
 

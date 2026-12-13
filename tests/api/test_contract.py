@@ -11,8 +11,9 @@ from .conftest import SINGLE, file
 
 def test_openapi_contract_and_dispatch_agree(contract):
     validate(contract)
-    routes = {f"{method.upper()} {path}" for path, operations in contract["paths"].items()
-              for method in operations}
+    routes = {
+        f"{method.upper()} {path}" for path, operations in contract["paths"].items() for method in operations
+    }
     assert routes == ROUTES and len(routes) == 11
     assert contract["security"] == [{"jwt": ["pixelflow/images"]}]
     assert contract["paths"]["/metrics"]["get"]["security"] == [{"jwt": ["pixelflow/metrics"]}]
@@ -28,10 +29,12 @@ def test_signed_url_ttl_and_payload_binding(app):
 
     original = signature(row)
     assert original["X-Amz-Expires"] == ["300"]
-    assert original["X-Amz-Date"] == [datetime.fromtimestamp(
-        app.now.value, UTC).strftime("%Y%m%dT%H%M%SZ")]
-    for mutation in ({"originalSize": 4}, {"contentType": "image/png"},
-                     {"checksum": hashlib.sha256(b"xyz").hexdigest()}):
+    assert original["X-Amz-Date"] == [datetime.fromtimestamp(app.now.value, UTC).strftime("%Y%m%dT%H%M%SZ")]
+    for mutation in (
+        {"originalSize": 4},
+        {"contentType": "image/png"},
+        {"checksum": hashlib.sha256(b"xyz").hexdigest()},
+    ):
         assert signature(dict(row, **mutation))["X-Amz-Signature"] != original["X-Amz-Signature"]
     app.now.value += 3590
     assert signature(row)["X-Amz-Expires"] == ["10"]
