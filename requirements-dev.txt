@@ -1,0 +1,6 @@
+-r worker/requirements.txt
+pytest==9.2.0
+moto[dynamodb]==5.2.7
+jsonschema==4.25.1
+openapi-spec-validator==0.7.2
+PyYAML==6.0.4
