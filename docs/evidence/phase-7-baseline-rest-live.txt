@@ -1,0 +1,16 @@
+2026-12-13T05:16:40.205639+00:00 Verified idle development stack uploads/p7-lt-03-c9ea6467ab354ec08001f42495b7145b/
+LT-03 {'seconds': 0.14, 'timestamp': '2026-12-13T05:16:45.271+00:00', 'waiting': 0, 'inflight': 0, 'desired': 1, 'running': 1, 'pending': 0}
+LT-03 uploaded 1000 in 14.982 seconds
+LT-03 terminal 1000 ok 0 failed 234.16 seconds {'f8fd5555ed99': 1000}
+Removed 1000 originals and 1000 thumbnails
+PASS LT-03 2026-12-13T05:21:22.552+00:00
+2026-12-13T05:21:24.485747+00:00 Verified idle development stack uploads/p7-lt-07-77f7c8d1d96c41a9b3542ec18e1aa41c/
+LT-07 {'seconds': 0.11, 'timestamp': '2026-12-13T05:21:25.434+00:00', 'waiting': 0, 'inflight': 0, 'desired': 1, 'running': 1, 'pending': 0}
+LT-07 uploaded 500 in 14.316 seconds
+RUNNING task-154d45efcd3e sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5 CPU 256 memory 512 started 2026-12-13 10:41:14.125000+05:30
+LT-07 StopTask during protected work {'task': 'task-154d45efcd3e', 'timestamp': '2026-12-13T05:21:44.187+00:00', 'protected': True}
+LT-07 {'seconds': 18.98, 'timestamp': '2026-12-13T05:21:44.302+00:00', 'waiting': 421, 'inflight': 1, 'desired': 1, 'running': 0, 'pending': 0}
+LT-07 {'seconds': 54.73, 'timestamp': '2026-12-13T05:22:20.060+00:00', 'waiting': 218, 'inflight': 1, 'desired': 1, 'running': 1, 'pending': 0}
+LT-07 terminal 500 ok 0 failed 155.898 seconds {'8cd82c0120e4': 415, 'f8fd5555ed99': 85}
+Removed 500 originals and 500 thumbnails
+PASS LT-07 2026-12-13T05:24:21.768+00:00

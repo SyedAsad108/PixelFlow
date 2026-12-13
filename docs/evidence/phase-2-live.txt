@@ -1,0 +1,23 @@
+PASS private buckets, upload route, output isolation and encrypted queues
+Test prefix uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88
+Handled input bucket s3:TestEvent
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/single + space.jpg']
+PASS 1 unique object keys delivered
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-3.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-4.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-1.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-0.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-2.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-5.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-6.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-7.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-8.jpg']
+ObjectCreated pixelflow-dev-originals-redacted ['uploads/phase2-37e5bbb715bc4645bdcb6b71b182dc88/batch-9.jpg']
+PASS 10 unique object keys delivered
+PASS no output event during 20-second poll
+PASS same message returned after 120.0s
+Unacknowledged receive 1/3
+Unacknowledged receive 2/3
+Unacknowledged receive 3/3
+PASS dedicated event reached DLQ and was removed
+Removed 14 test objects

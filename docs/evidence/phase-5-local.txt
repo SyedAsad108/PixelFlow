@@ -1,0 +1,10 @@
+2026-12-12T19:39:17.797633+00:00 Verified idle development stack uploads/docker-accb0dd2c9054a30afc536a18b2c09de/
+{"timestamp": "2026-12-12T19:39:25.582+00:00", "level": "INFO", "workerId": "62b66f723385", "event": "worker_started"}
+PASS local container and real SQS, S3, DynamoDB result
+pixelflow-test-446fc831a85d
+{"timestamp": "2026-12-12T19:39:27.233+00:00", "level": "INFO", "workerId": "62b66f723385", "event": "thumbnail_written", "messageId": "f8e6869c-dd60-44bc-a079-13aa6f0c3198", "attempt": 1, "imageId": "68be4f7d710ea397b01d26d3fd2284e6b8a58c7122eeda5cae074e92aae4764e", "batchId": "docker-accb0dd2c9054a30afc536a18b2c09de", "thumbnailKey": "thumbnails/68be4f7d710ea397b01d26d3fd2284e6b8a58c7122eeda5cae074e92aae4764e.jpg", "elapsedMs": 558, "originalFormat": "JPEG", "originalWidth": 640, "originalHeight": 480, "originalSize": 5429, "thumbnailFormat": "JPEG", "thumbnailWidth": 300, "thumbnailHeight": 225, "thumbnailSize": 1769, "processingTimeMs": 23}
+{"timestamp": "2026-12-12T19:39:27.265+00:00", "level": "INFO", "workerId": "62b66f723385", "event": "acknowledged", "messageId": "f8e6869c-dd60-44bc-a079-13aa6f0c3198", "attempt": 1, "records": 1}
+{"timestamp": "2026-12-12T19:39:47.297+00:00", "level": "INFO", "workerId": "62b66f723385", "event": "worker_stopped", "failedMessages": 0}
+Removed 1 objects from pixelflow-dev-originals-redacted
+Removed 1 objects from pixelflow-dev-thumbnails-redacted
+PASS acknowledged, SIGTERM handled, container exited 0

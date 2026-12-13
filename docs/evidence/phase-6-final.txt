@@ -1,0 +1,12 @@
+Mumbai 2026-12-13T04:57:47.606855+00:00
+ECS desired / running / pending [0, 0, 0]
+Test task STOPPED exit 1 2026-12-13 10:28:14.076000+05:30
+Cluster settings [{'name': 'containerInsights', 'value': 'disabled'}]
+Dashboards, alarms, filters, queries 0 0 0 7
+/ecs/pixelflow-dev-worker 3 days
+/aws/ecs/containerinsights/pixelflow-dev/performance 3 days
+Originals 0
+Thumbnails 0
+pixelflow-dev-jobs visible / in flight / delayed [0, 0, 0]
+pixelflow-dev-dlq visible / in flight / delayed [3, 0, 0]
+Retained batch {'COMPLETED': 100, 'FAILED': 2}

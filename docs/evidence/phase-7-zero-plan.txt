@@ -1,0 +1,20 @@
+  # aws_appautoscaling_target.worker will be updated in-place
+      ~ max_capacity       = 5 -> 0
+      ~ min_capacity       = 5 -> 0
+  # aws_cloudwatch_dashboard.monitor[0] will be destroyed
+  # aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"] will be destroyed
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"] will be destroyed
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"] will be destroyed
+  # aws_cloudwatch_metric_alarm.health["age"] will be destroyed
+      - alarm_actions                         = [] -> null
+  # aws_cloudwatch_metric_alarm.health["backlog"] will be destroyed
+      - alarm_actions                         = [] -> null
+  # aws_cloudwatch_metric_alarm.health["dlq"] will be destroyed
+      - alarm_actions                         = [] -> null
+  # aws_cloudwatch_metric_alarm.health["errors"] will be destroyed
+      - alarm_actions                         = [] -> null
+  # aws_cloudwatch_metric_alarm.idle[0] will be destroyed
+      - alarm_actions                         = [] -> null
+  # aws_ecs_cluster.worker will be updated in-place
+          + name  = "containerInsights"
+Plan: 0 to add, 2 to change, 9 to destroy.

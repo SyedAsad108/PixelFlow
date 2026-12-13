@@ -1,0 +1,12 @@
+  # aws_appautoscaling_policy.in[0] will be created
+      + name               = "pixelflow-dev-queue-in"
+  # aws_appautoscaling_policy.out[0] will be created
+      + name               = "pixelflow-dev-queue-out"
+  # aws_appautoscaling_target.worker will be updated in-place
+      ~ max_capacity       = 1 -> 5
+  # aws_cloudwatch_dashboard.monitor[0] will be updated in-place
+  # aws_cloudwatch_metric_alarm.health["backlog"] will be updated in-place
+      ~ alarm_actions                         = [] -> (known after apply)
+  # aws_cloudwatch_metric_alarm.idle[0] will be updated in-place
+      ~ alarm_actions                         = [] -> (known after apply)
+Plan: 2 to add, 4 to change, 0 to destroy.

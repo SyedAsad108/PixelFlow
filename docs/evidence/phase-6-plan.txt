@@ -1,0 +1,35 @@
+  # aws_cloudwatch_dashboard.monitor will be created
+  # aws_cloudwatch_log_group.performance will be created
+      + name                        = "/aws/ecs/containerinsights/pixelflow-dev/performance"
+  # aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"] will be created
+      + name                      = "pixelflow-dev-ImagesProcessed"
+          + name      = "ImagesProcessed"
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"] will be created
+      + name                      = "pixelflow-dev-ProcessingErrors"
+          + name      = "ProcessingErrors"
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"] will be created
+      + name                      = "pixelflow-dev-ProcessingTimeMs"
+          + name      = "ProcessingTimeMs"
+  # aws_cloudwatch_metric_alarm.health["age"] will be created
+  # aws_cloudwatch_metric_alarm.health["backlog"] will be created
+  # aws_cloudwatch_metric_alarm.health["dlq"] will be created
+  # aws_cloudwatch_metric_alarm.health["errors"] will be created
+  # aws_cloudwatch_metric_alarm.idle will be created
+  # aws_cloudwatch_query_definition.worker["activity"] will be created
+      + name                = "pixelflow-dev/activity"
+  # aws_cloudwatch_query_definition.worker["failures"] will be created
+      + name                = "pixelflow-dev/failures"
+  # aws_cloudwatch_query_definition.worker["image"] will be created
+      + name                = "pixelflow-dev/image"
+  # aws_cloudwatch_query_definition.worker["latency"] will be created
+      + name                = "pixelflow-dev/latency"
+  # aws_cloudwatch_query_definition.worker["retries"] will be created
+      + name                = "pixelflow-dev/retries"
+  # aws_cloudwatch_query_definition.worker["throughput"] will be created
+      + name                = "pixelflow-dev/throughput"
+  # aws_cloudwatch_query_definition.worker["workers"] will be created
+      + name                = "pixelflow-dev/workers"
+  # aws_ecs_cluster.worker will be updated in-place
+          + name  = "containerInsights"
+  # aws_ecs_service.worker will be updated in-place
+Plan: 17 to add, 2 to change, 0 to destroy.

@@ -1,0 +1,12 @@
+2026-12-13T05:58:22.087340+00:00 Verified idle development stack uploads/p7-lt-05-3b759d06270c4bc598c6b985ddd2e698/
+LT-05 {'seconds': 0.11, 'timestamp': '2026-12-13T05:58:47.883+00:00', 'waiting': 0, 'inflight': 0, 'desired': 5, 'running': 5, 'pending': 0}
+LT-05 uploaded 1000 in 17.439 seconds
+LT-05 terminal 1000 ok 0 failed 47.927 seconds {'b6beeae90085': 202, 'c142d5cf18aa': 201, 'f20d2318a6ee': 201, 'eb760d27edc8': 200, '0cfa4ba1a22c': 196}
+Removed 1000 originals and 1000 thumbnails
+PASS LT-05 2026-12-13T06:00:01.296+00:00
+2026-12-13T06:00:02.927383+00:00 Verified idle development stack uploads/p7-lt-08-eedf7f11beef41c2977c5899921de8d2/
+LT-08 {'seconds': 0.12, 'timestamp': '2026-12-13T06:00:04.150+00:00', 'waiting': 0, 'inflight': 0, 'desired': 5, 'running': 5, 'pending': 0}
+LT-08 uploaded 1010 in 13.793 seconds
+LT-08 terminal 1000 ok 10 failed 370.606 seconds {'eb760d27edc8': 199, 'f20d2318a6ee': 201, '0cfa4ba1a22c': 197, 'b6beeae90085': 201, 'c142d5cf18aa': 202}
+Removed 1010 originals and 1000 thumbnails
+PASS LT-08 2026-12-13T06:06:24.256+00:00

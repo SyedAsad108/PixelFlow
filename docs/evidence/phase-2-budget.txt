@@ -1,0 +1,4 @@
+Budget: pixelflow-dev-monthly {'Amount': '5.0', 'Unit': 'USD'} MONTHLY
+ACTUAL GREATER_THAN 100.0 (type omitted by API) verified email subscriber
+ACTUAL GREATER_THAN 80.0 (type omitted by API) verified email subscriber
+Terraform state budget thresholds: [(100, 'PERCENTAGE'), (80, 'PERCENTAGE')]

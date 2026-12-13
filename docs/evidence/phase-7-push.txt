@@ -1,0 +1,25 @@
+The push refers to repository [<account>.dkr.ecr.ap-south-1.amazonaws.com/pixelflow-dev-worker]
+916b0eb93fde: Waiting
+e011c0da9571: Waiting
+a80db37d7015: Waiting
+523f0a6ad4f4: Waiting
+07dc6d8c2232: Waiting
+fe59ea66119a: Waiting
+5ce54799ed15: Waiting
+bdcb1ad7561a: Waiting
+5ce54799ed15: Layer already exists
+bdcb1ad7561a: Waiting
+916b0eb93fde: Waiting
+e011c0da9571: Waiting
+a80db37d7015: Waiting
+523f0a6ad4f4: Layer already exists
+07dc6d8c2232: Waiting
+fe59ea66119a: Waiting
+e011c0da9571: Waiting
+a80db37d7015: Layer already exists
+07dc6d8c2232: Layer already exists
+fe59ea66119a: Layer already exists
+bdcb1ad7561a: Layer already exists
+916b0eb93fde: Layer already exists
+e011c0da9571: Pushed
+phase7-b156740a5ba7: digest: sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5 size: 1875

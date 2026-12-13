@@ -1,0 +1,40 @@
+Isolated non-ignored working tree copy, no Git checkout or cloud provisioning
+terraform -chdir=terraform init -backend=false -input=false -lockfile=readonly -no-color exit 0
+tialized!
+
+You may now begin working with Terraform. Try running "terraform plan" to see
+any changes that are required for your infrastructure. All Terraform commands
+should now work.
+
+If you ever set or change modules or backend configuration for Terraform,
+rerun this command to reinitialize your working directory. If you forget, other
+commands will detect it and remind you to do so if necessary.
+terraform -chdir=terraform validate -no-color exit 0
+Success! The configuration is valid.
+terraform -chdir=terraform test -no-color exit 0
+ "job_metadata"... pass
+  run "private_storage"... pass
+  run "source_scoped_delivery"... pass
+  run "retry_and_isolation"... pass
+  run "budget_alerts"... pass
+  run "reject_short_dlq_retention"... pass
+  run "reject_invalid_identity"... pass
+  run "reject_missing_budget_details"... pass
+tests\foundation.tftest.hcl... tearing down
+tests\foundation.tftest.hcl... pass
+
+Success! 17 passed, 0 failed.
+uv.exe venv --python 3.12 .venv exit 0
+
+uv.exe pip install -r requirements-dev.txt exit 0
+
+python.exe -m pytest tests/unit -W error -q exit 0
+........................................................................ [ 71%]
+.............................                                            [100%]
+101 passed in 21.95s
+python.exe scripts/audit_evidence.py exit 0
+5 ms 64 118
+  observed seconds {'start_to_alarm': 220.878, 'alarm_to_policy': 0.15, 'policy_to_running_sample': 23.029, 'terminal_to_one': 657.435}
+LT-07 {'COMPLETED': 500} workers 2 seconds 155.898 conversion P50/P95 ms 73 123
+LT-08 {'COMPLETED': 1000, 'FAILED': 10} workers 5 seconds 370.606 conversion P50/P95 ms 82 133
+PASS 7110 unique IDs, {'COMPLETED': 7100, 'FAILED': 10} and 3 matched replays

@@ -1,0 +1,18 @@
+AWS/SQS/pixelflow-dev-jobs/ApproximateNumberOfMessagesVisible/Maximum samples 10 max 102.0  
+AWS/SQS/pixelflow-dev-jobs/ApproximateNumberOfMessagesNotVisible/Maximum samples 10 max 2.0  
+AWS/SQS/pixelflow-dev-jobs/ApproximateAgeOfOldestMessage/Maximum samples 10 max 415.0  
+AWS/SQS/pixelflow-dev-dlq/ApproximateNumberOfMessagesVisible/Maximum samples 10 max 3.0  
+AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesSent/Sum samples 10 max 102.0 sum 102.0
+AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesReceived/Sum samples 10 max 91.0 sum 106.0
+AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesDeleted/Sum samples 10 max 92.0 sum 100.0
+AWS/ECS/pixelflow-dev/pixelflow-dev-worker/CPUUtilization/Average samples 8 max 48.362439658492804  
+AWS/ECS/pixelflow-dev/pixelflow-dev-worker/MemoryUtilization/Average samples 8 max 9.9609375  
+ECS/ContainerInsights/pixelflow-dev/pixelflow-dev-worker/DesiredTaskCount/Maximum samples 9 max 1.0  
+ECS/ContainerInsights/pixelflow-dev/pixelflow-dev-worker/RunningTaskCount/Maximum samples 9 max 1.0  
+PixelFlow/dev/ImagesProcessed/Sum samples 2 max 92.0 sum 100.0
+PixelFlow/dev/ProcessingTimeMs/Average samples 2 max 13.934782608695652  
+PixelFlow/dev/ProcessingTimeMs/p95 samples 2 max 32.9825091508918  
+PixelFlow/dev/ProcessingErrors/Sum samples 3 max 2.0 sum 6.0
+{'pixelflow-dev-age': 'OK', 'pixelflow-dev-backlog': 'OK', 'pixelflow-dev-dlq': 'ALARM', 'pixelflow-dev-errors': 'ALARM', 'pixelflow-dev-idle': 'OK'}
+[{'batchId': 'phase6-c5fd5ccadd05423e90e960da8d6fd48f', 'workerId': 'bfbbba3ae31d', 'processed': '100', 'avgMs': '13.76', 'p95Ms': '32'}]
+PASS CloudWatch dashboard metrics, alarms and seven Logs Insights queries

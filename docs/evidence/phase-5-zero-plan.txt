@@ -1,0 +1,3 @@
+  # aws_ecs_service.worker will be updated in-place
+      ~ desired_count                      = 1 -> 0
+Plan: 0 to add, 1 to change, 0 to destroy.

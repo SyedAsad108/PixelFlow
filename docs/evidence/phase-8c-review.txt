@@ -1,0 +1,13 @@
+13 December 2026 · Observed results, summarized from local command output
+npm run types and npm run build completed. Chrome 11 passed in 35.4s.
+Frontend checks accept 26,214,400 bytes and reject 26,214,401 bytes.
+Local Docker image sha256:1933b1f0e1bcdd267a07de55108a87619fdacb83df0e9d593e4c087e93646140
+Read-only Docker smoke check, no network or capabilities: PASS isolated Linux probe healthy, stale, recovered, 25 MiB
+Site Terraform validation and two mocked tests passed. State bootstrap validation and one mocked test passed.
+Site approved plan 44 additions, zero updates or deletes. SHA256 2EF19CF1965865CE500323FEE211F8CA8D32CA3106D68AF8622933C3979E3FB4
+Apply stopped after 42 managed resources. CreateDistributionWithTags HTTP 403, verification required.
+AWS request redacted
+Site recovery preview: create aws_cloudfront_distribution.site and aws_s3_bucket_policy.site only.
+No retry apply. No public distribution URL.
+Service preview: 2 to add, 2 to change, 1 to destroy. API remains disabled. No service apply.
+Phase 1–7 offline integrity PASS 7110 unique IDs, 7100 COMPLETED, 10 FAILED and 3 matched replays.

@@ -1,0 +1,3 @@
+ImagesProcessed PASS 1 of 3 samples (Phase 5 success, synthetic failure and acknowledgement) {}
+ProcessingErrors PASS 1 of 3 samples (Phase 5 success, synthetic failure and acknowledgement) {}
+ProcessingTimeMs PASS 1 of 3 samples (Phase 5 success, synthetic failure and acknowledgement) {}

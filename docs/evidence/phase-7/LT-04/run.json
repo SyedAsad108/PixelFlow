@@ -1,0 +1,19 @@
+{
+  "case": "LT-04",
+  "mode": "auto",
+  "batch": "p7-lt-04-3080ff51c80f4242868e624120f30636",
+  "expected": 1000,
+  "datasetSHA256": "c1ba5ed6d8acf4a736b59d5b2488dd7c857496e692394dd154c3783eefd725c1",
+  "concurrency": 25,
+  "workerDigest": "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5",
+  "delaySeconds": 0,
+  "initial": 1,
+  "dlqBaseline": 3,
+  "start": "2026-12-13T05:27:16.196+00:00",
+  "uploadStart": "2026-12-13T05:27:16.327+00:00",
+  "uploadFinish": "2026-12-13T05:27:32.172+00:00",
+  "uploadSeconds": 15.845,
+  "uploads": 1000,
+  "uploadFailures": 0,
+  "uploadsPerSecond": 63.111
+}

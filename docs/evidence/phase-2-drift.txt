@@ -1,0 +1,5 @@
+aws_s3_bucket_server_side_encryption_configuration.images["output"]: Refreshing state... [id=pixelflow-dev-thumbnails-redacted]
+aws_s3_bucket_server_side_encryption_configuration.images["input"]: Refreshing state... [id=pixelflow-dev-originals-redacted]
+No changes. Your infrastructure matches the configuration.
+and found no differences, so no changes are needed.
+terraform plan -detailed-exitcode result 0

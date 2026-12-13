@@ -1,0 +1,15 @@
+tests\foundation.tftest.hcl... in progress
+  run "secure_worker"... pass
+  run "single_task_demo"... pass
+  run "job_metadata"... pass
+  run "private_storage"... pass
+  run "source_scoped_delivery"... pass
+  run "retry_and_isolation"... pass
+  run "budget_alerts"... pass
+  run "reject_short_dlq_retention"... pass
+  run "reject_invalid_identity"... pass
+  run "reject_missing_budget_details"... pass
+tests\foundation.tftest.hcl... tearing down
+tests\foundation.tftest.hcl... pass
+
+Success! 10 passed, 0 failed.

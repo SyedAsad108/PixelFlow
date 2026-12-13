@@ -1,0 +1,11 @@
+Image phase5-94e36517389b sha256:94e36517389bb3440df6bfd1434ab6eb398ae23f1b4b8c480d843a40e4464c94 COMPLETE {}
+phase5-fcd632f4c1434e0e8b28dc319d6a2a61 102 {'0f75c8e3d2a0': 101, '01dcf102d708': 1}
+pixelflow-dev-originals-redacted empty True
+pixelflow-dev-thumbnails-redacted empty True
+ECS desired/running/pending [0, 0, 0]
+task-989e0e2f1958 STOPPED UserInitiated 0 2026-12-13 01:12:52.379000+05:30 2026-12-13 01:16:45.862000+05:30
+CloudWatch events {'task_role_verified': 1, 'worker_started': 1, 'thumbnail_written': 101, 'acknowledged': 101, 'worker_stopped': 1}
+task-7862f02e0ece STOPPED ServiceSchedulerInitiated 0 2026-12-13 01:16:43.642000+05:30 2026-12-13 01:18:16.723000+05:30
+CloudWatch events {'task_role_verified': 1, 'worker_started': 1, 'thumbnail_written': 1, 'acknowledged': 1, 'worker_stopped': 1}
+pixelflow-dev-jobs visible/in-flight/delayed [0, 0, 0]
+pixelflow-dev-dlq visible/in-flight/delayed [1, 0, 0]

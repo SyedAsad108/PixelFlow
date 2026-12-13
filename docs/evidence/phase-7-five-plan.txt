@@ -1,0 +1,10 @@
+  # aws_appautoscaling_policy.in[0] will be destroyed
+  # aws_appautoscaling_policy.out[0] will be destroyed
+  # aws_appautoscaling_target.worker will be updated in-place
+      ~ min_capacity       = 1 -> 5
+  # aws_cloudwatch_dashboard.monitor[0] will be updated in-place
+  # aws_cloudwatch_metric_alarm.health["backlog"] will be updated in-place
+      ~ alarm_actions                         = [
+  # aws_cloudwatch_metric_alarm.idle[0] will be updated in-place
+      ~ alarm_actions                         = [
+Plan: 0 to add, 4 to change, 2 to destroy.

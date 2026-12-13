@@ -1,0 +1,72 @@
+PixelFlow 8B - temporary frontend snapshot, clean install. Simulated API and telemetry.
+node --version
+v24.16.0
+
+npm.cmd --version
+11.13.0
+
+npm.cmd ci --prefer-offline --no-fund
+
+added 82 packages, and audited 89 packages in 52s
+
+found 0 vulnerabilities
+
+npm.cmd run types
+
+> pixelflow-dashboard@0.8.0 types
+> openapi-typescript ../backend/openapi.yaml -o src/schema.d.ts
+
+? openapi-typescript 7.13.0
+? ../backend/openapi.yaml ? src/schema.d.ts [94.7ms]
+
+Generated TypeScript contract matches local candidate
+npm.cmd run build
+
+> pixelflow-dashboard@0.8.0 build
+> npm run check && vite build
+
+
+> pixelflow-dashboard@0.8.0 check
+> tsc --noEmit
+
+vite v8.4.2 building client environment for production...
+transforming...
+? 2224 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                              0.51 kB ? gzip:  0.31 kB
+dist/assets/inter-vietnamese-wght-normal-DhWuCktV.woff2     10.30 kB
+dist/assets/inter-greek-ext-wght-normal-B3KD7d9_.woff2      11.33 kB
+dist/assets/inter-cyrillic-wght-normal-2agz58b6.woff2       18.78 kB
+dist/assets/inter-greek-wght-normal-Cya7PFu9.woff2          18.90 kB
+dist/assets/inter-cyrillic-ext-wght-normal-msQlbvh4.woff2   25.98 kB
+dist/assets/inter-latin-wght-normal-B-_oQOMI.woff2          48.36 kB
+dist/assets/inter-latin-ext-wght-normal-D1UEuuI2.woff2      85.16 kB
+dist/assets/index-CizpxBeR.css                              21.58 kB ? gzip:  6.41 kB
+dist/assets/index-B_sDbY0x.js                              275.49 kB ? gzip: 87.55 kB
+
+? built in 1.60s
+
+npm.cmd test
+
+> pixelflow-dashboard@0.8.0 test
+> playwright test
+
+
+Running 11 tests using 1 worker
+
+  ok  1 tests\adapter.spec.ts:34:1 ? direct PUT with original bytes, no API credentials, one expired ticket renewal (1.6s)
+  ok  2 tests\adapter.spec.ts:98:1 ? expired thumbnail refreshes once, denied requests and untrusted origins stay blocked (890ms)
+  ok  3 tests\adapter.spec.ts:142:1 ? empty failure pages continue and repeated cursors stop (802ms)
+  ok  4 tests\ui.spec.ts:30:1 ? local gallery, filtered pagination, details, escape and JPEG download (1.7s)
+  ok  5 tests\ui.spec.ts:57:1 ? mixed files, browser processing, reload recovery and scoped removal (2.7s)
+  ok  6 tests\ui.spec.ts:98:1 ? drag and drop single file, validation and processing progress (3.0s)
+  ok  7 tests\ui.spec.ts:133:1 ? simulated chart keyboard navigation, time range and read-only benchmark (915ms)
+  ok  8 tests\ui.spec.ts:154:1 ? mobile navigation and all six routes fit 375px (1.9s)
+  ok  9 tests\ui.spec.ts:176:1 ? accessibility scan across all six views (4.2s)
+  ok 10 tests\ui.spec.ts:201:1 ? delayed metrics, operator denial and paused admission (1.1s)
+  ok 11 tests\ui.spec.ts:222:1 ? PNG and WebP decode locally, oversized header is rejected (1.5s)
+
+  11 passed (24.1s)
+
+All commands exited successfully.

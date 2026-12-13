@@ -1,0 +1,7 @@
+#1 [internal] load build definition from Dockerfile
+#5 [1/5] FROM docker.io/library/python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+#9 [4/5] RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r worker/requirements.txt     && python -m pip check     && python -c "from PIL import features; assert features.check('webp')"
+#9 19.59 No broken requirements found.
+#11 exporting manifest sha256:e5322b133b6591146661801f06e7530e61b3944fd8832320512172c736f1422b 0.0s done
+#11 naming to docker.io/library/pixelflow-worker:phase5 done
+linux/amd64 10001:10001 sha256:e5322b133b6591146661801f06e7530e61b3944fd8832320512172c736f1422b

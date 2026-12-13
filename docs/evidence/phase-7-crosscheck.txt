@@ -1,0 +1,9 @@
+LT-01 DynamoDB and CloudWatch agree on 100 jobs
+LT-02 DynamoDB and CloudWatch agree on 500 jobs
+LT-03 DynamoDB and CloudWatch agree on 1000 jobs
+LT-04 DynamoDB and CloudWatch agree on 1000 jobs
+LT-05 DynamoDB and CloudWatch agree on 1000 jobs
+LT-06 DynamoDB and CloudWatch agree on 2000 jobs
+LT-07 DynamoDB and CloudWatch agree on 500 jobs
+LT-08 DynamoDB and CloudWatch agree on 1000 jobs
+Metric series 15 protection summaries 28

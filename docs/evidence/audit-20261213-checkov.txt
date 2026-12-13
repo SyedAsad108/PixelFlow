@@ -1,0 +1,16 @@
+File association not found for extension .py
+usage: checkov.cmd [-h] [-v] [--support] [-d DIRECTORY] [--add-check]
+                   [-f FILE [FILE ...]] [--skip-path SKIP_PATH]
+                   [--external-checks-dir EXTERNAL_CHECKS_DIR]
+                   [--external-checks-git EXTERNAL_CHECKS_GIT]
+                   [--external-checks-public-key EXTERNAL_CHECKS_PUBLIC_KEY]
+                   [-l]
+                   [-o {cli,csv,cyclonedx,cyclonedx_json,json,junitxml,github_failed_only,gitlab_sast,sarif,spdx}]
+                   [--output-file-path OUTPUT_FILE_PATH] [--output-bc-ids]
+                   [--include-all-checkov-policies] [--quiet] [--compact]
+                   [--framework FRAMEWORK [FRAMEWORK ...]]
+                   [--skip-framework SKIP_FRAMEWORK [SKIP_FRAMEWORK ...]]
+                   [-c CHECK] [--skip-check SKIP_CHECK]
+                   [--run-all-external-checks] [-s]
+                   [--soft-fail-on SOFT_FAIL_ON] [--hard-fail-on HARD_FAIL_ON]
+checkov exit 2

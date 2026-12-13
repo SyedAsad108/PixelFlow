@@ -1,0 +1,34 @@
+aws_appautoscaling_policy.in[0]: Destroying... [id=pixelflow-dev-queue-in]
+aws_appautoscaling_policy.out[0]: Destroying... [id=pixelflow-dev-queue-out]
+aws_appautoscaling_policy.in[0]: Destruction complete after 0s
+aws_appautoscaling_policy.out[0]: Destruction complete after 0s
+aws_appautoscaling_target.worker: Modifying... [id=service/pixelflow-dev/pixelflow-dev-worker]
+aws_appautoscaling_target.worker: Modifications complete after 0s [id=service/pixelflow-dev/pixelflow-dev-worker]
+aws_cloudwatch_metric_alarm.health["backlog"]: Modifying... [id=pixelflow-dev-backlog]
+aws_cloudwatch_metric_alarm.idle[0]: Modifying... [id=pixelflow-dev-idle]
+aws_cloudwatch_metric_alarm.health["backlog"]: Modifications complete after 1s [id=pixelflow-dev-backlog]
+aws_cloudwatch_metric_alarm.idle[0]: Modifications complete after 1s [id=pixelflow-dev-idle]
+aws_cloudwatch_dashboard.monitor[0]: Modifying... [id=pixelflow-dev]
+aws_cloudwatch_dashboard.monitor[0]: Modifications complete after 2s [id=pixelflow-dev]
+
+Apply complete! Resources: 0 added, 4 changed, 2 destroyed.
+
+Outputs:
+
+budget_name = "pixelflow-dev-monthly"
+dlq_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-dlq"
+dynamodb_table = "pixelflow-dev-jobs"
+input_bucket = "pixelflow-dev-originals-redacted"
+output_bucket = "pixelflow-dev-thumbnails-redacted"
+queue_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-jobs"
+region = "ap-south-1"
+worker_repository = "<account>.dkr.ecr.ap-south-1.amazonaws.com/pixelflow-dev-worker"
+worker_service = {
+  "cluster" = "pixelflow-dev"
+  "digest" = "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5"
+  "log_group" = "/ecs/pixelflow-dev-worker"
+  "maximum" = 5
+  "minimum" = 5
+  "service" = "pixelflow-dev-worker"
+  "task_role" = "pixelflow-dev-worker-task"
+}

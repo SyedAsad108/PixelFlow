@@ -1,0 +1,17 @@
+Capacity bounds 0 0 Policies 0
+ECS desired/running/pending 0/0/0
+Container Insights disabled. No temporary dashboard, alarms or filters. Seven saved queries.
+S3 input/output keys 0/0
+pixelflow-dev-jobs visible / in flight / delayed [0, 0, 0]
+pixelflow-dev-dlq visible / in flight / delayed [13, 0, 0]
+LT-01 {'COMPLETED': 100}
+LT-02 {'COMPLETED': 500}
+LT-03 {'COMPLETED': 1000}
+LT-04 {'COMPLETED': 1000}
+LT-05 {'COMPLETED': 1000}
+LT-06 {'COMPLETED': 2000}
+LT-07 {'COMPLETED': 500}
+LT-08 {'COMPLETED': 1000, 'FAILED': 10}
+DynamoDB retained {'COMPLETED': 7100, 'FAILED': 10}
+Task outcomes Counter({('STOPPED', 0): 9, ('STOPPED', 1): 5})
+Verified 2026-12-13T06:08:08.208697+00:00

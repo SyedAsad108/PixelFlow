@@ -1,0 +1,13 @@
+Python 3.12.16
+No broken requirements found.
+........................................................................ [ 71%]
+.............................                                            [100%]
+101 passed in 19.89s
+pytest exit 0
+ruff 0.15.19
+load-testing\report.py:65:5: E731 Do not assign a `lambda` expression, use a `def`
+tests\unit\test_worker.py:13:48: F401 [*] `worker.queue_service.Upload` imported but unused
+tests\unit\test_worker.py:79:28: E741 Ambiguous variable name: `l`
+Found 3 errors.
+[*] 1 fixable with the `--fix` option (1 hidden fix can be enabled with the `--unsafe-fixes` option).
+ruff exit 1

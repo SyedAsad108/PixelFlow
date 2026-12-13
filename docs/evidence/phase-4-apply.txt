@@ -1,0 +1,16 @@
+aws_dynamodb_table.jobs: Creating...
+aws_dynamodb_table.jobs: Still creating... [00m10s elapsed]
+aws_dynamodb_table.jobs: Still creating... [00m20s elapsed]
+aws_dynamodb_table.jobs: Creation complete after 29s [id=pixelflow-dev-jobs]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+budget_name = "pixelflow-dev-monthly"
+dlq_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-dlq"
+dynamodb_table = "pixelflow-dev-jobs"
+input_bucket = "pixelflow-dev-originals-redacted"
+output_bucket = "pixelflow-dev-thumbnails-redacted"
+queue_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-jobs"
+region = "ap-south-1"

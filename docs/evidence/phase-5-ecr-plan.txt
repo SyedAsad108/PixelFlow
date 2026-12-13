@@ -1,0 +1,6 @@
+  # aws_ecr_repository.worker will be created
+      + image_tag_mutability = "IMMUTABLE"
+      + name                 = "pixelflow-dev-worker"
+          + scan_on_push = true
+Plan: 1 to add, 0 to change, 0 to destroy.
+  + worker_repository = (known after apply)

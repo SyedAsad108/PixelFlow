@@ -1,0 +1,25 @@
+aws_cloudwatch_log_group.performance: Refreshing state... [id=/aws/ecs/containerinsights/pixelflow-dev/performance]
+  # aws_cloudwatch_dashboard.monitor[0] will be destroyed
+                                  - "ECS/ContainerInsights",
+                                  - "ECS/ContainerInsights",
+  # aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"] will be destroyed
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"] will be destroyed
+  # aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"] will be destroyed
+  # aws_cloudwatch_metric_alarm.health["age"] will be destroyed
+      - actions_enabled                       = true -> null
+  # aws_cloudwatch_metric_alarm.health["backlog"] will be destroyed
+      - actions_enabled                       = true -> null
+  # aws_cloudwatch_metric_alarm.health["dlq"] will be destroyed
+      - actions_enabled                       = true -> null
+  # aws_cloudwatch_metric_alarm.health["errors"] will be destroyed
+      - actions_enabled                       = true -> null
+  # aws_cloudwatch_metric_alarm.idle[0] will be destroyed
+      - actions_enabled                       = true -> null
+  # aws_ecs_cluster.worker will be updated in-place
+          - name  = "containerInsights" -> null
+          - value = "enabled" -> null
+          + name  = "containerInsights"
+          + value = "disabled"
+  # aws_ecs_service.worker will be updated in-place
+      ~ desired_count                      = 1 -> 0
+Plan: 0 to add, 2 to change, 9 to destroy.

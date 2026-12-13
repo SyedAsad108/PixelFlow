@@ -1,0 +1,59 @@
+{
+  "case": "LT-07",
+  "mode": "one",
+  "batch": "p7-lt-07-77f7c8d1d96c41a9b3542ec18e1aa41c",
+  "expected": 500,
+  "datasetSHA256": "0a67ed8d71ffd78191795fe2c1a230f291e0cb40956a607391e4220a14ac8e82",
+  "concurrency": 25,
+  "workerDigest": "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5",
+  "delaySeconds": 0,
+  "initial": 1,
+  "dlqBaseline": 3,
+  "start": "2026-12-13T05:21:25.319+00:00",
+  "uploadStart": "2026-12-13T05:21:25.435+00:00",
+  "uploadFinish": "2026-12-13T05:21:39.751+00:00",
+  "uploadSeconds": 14.316,
+  "uploads": 500,
+  "uploadFailures": 0,
+  "uploadsPerSecond": 34.926,
+  "stop": {
+    "task": "task-154d45efcd3e",
+    "timestamp": "2026-12-13T05:21:44.187+00:00",
+    "protected": true
+  },
+  "terminal": "2026-12-13T05:24:01.217+00:00",
+  "durationSeconds": 155.898,
+  "activeSeconds": 153.19,
+  "successful": 500,
+  "failed": 0,
+  "successPercent": 100.0,
+  "retries": 0,
+  "workers": {
+    "8cd82c0120e4": 415,
+    "f8fd5555ed99": 85
+  },
+  "conversionMs": {
+    "mean": 76.656,
+    "p50": 73,
+    "p95": 123,
+    "max": 176
+  },
+  "firstAttemptWaitMs": {
+    "mean": 83045.482,
+    "p50": 89219.0,
+    "p95": 135623.0,
+    "max": 140691.0
+  },
+  "endToEndMs": {
+    "mean": 83230.078,
+    "p50": 89409.0,
+    "p95": 135826.0,
+    "max": 140835.0
+  },
+  "imagesPerSecond": 3.207,
+  "processingPerSecond": 3.264,
+  "peakQueue": 423,
+  "peakWorkers": 1,
+  "scaleResponseSeconds": null,
+  "estimatedMarginalUSD": 0.01139
+}

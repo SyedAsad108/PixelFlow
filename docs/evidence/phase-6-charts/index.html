@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PixelFlow | CloudWatch demonstration</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#132c42;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1460px;margin:auto;padding:2rem 4vw}
+header{padding:2rem;background:#132c42;border-radius:16px;color:#f5faff}
+header p{margin:0;color:#d6e6ee}
+h1{font-size:clamp(1.75rem,4vw,3.25rem);line-height:1.1;margin:.65rem 0}
+h2{font-size:1.35rem;margin:2rem 0 .25rem}
+p{max-width:86ch}
+small{letter-spacing:.13em;text-transform:uppercase;color:#70e3cf;font-weight:650}
+.cards,.plots{display:grid;gap:1rem;grid-template-columns:repeat(3,minmax(0,1fr));margin:1rem 0}
+.cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+article,figure,aside{background:white;border:1px solid #d6dfe7;border-radius:12px;padding:1.2rem;margin:0;overflow-wrap:anywhere}
+article b{display:block;font-size:clamp(1.6rem,3vw,2.4rem);letter-spacing:-.03em}
+article span{font-size:.93rem;color:#486175}
+figure{padding:.75rem}
+img{width:100%;display:block}
+figcaption{font-size:.93rem;padding:.8rem .45rem .4rem;color:#304d63}
+a{color:#095ea2;text-underline-offset:.18em}
+a:focus-visible{outline:3px solid #da6225}
+aside{border-left:5px solid #158371}
+code{font-size:.9rem}
+@media(max-width:1050px){.plots,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.plots{grid-template-columns:1fr}main{padding:1rem}.cards{gap:.5rem}article,header{padding:1rem}}
+@media print{figure,article,aside{break-inside:avoid}header{background:white;color:#132c42}header p,small{color:#304d63}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<small>Saved CloudWatch evidence · Mumbai · 13 December 2026</small>
+<h1>PixelFlow <span aria-hidden="true">/</span> One worker, 102 uploads</h1>
+<p>One Fargate task processed a mixed batch of JPEG, PNG and WebP files. Two deliberately corrupt inputs tested retries and dead-letter handling.</p>
+</header>
+<section class="cards" aria-label="Batch measurements">
+<article><span>Completed images</span><b>100 / 100</b>Valid uploads</article>
+<article><span>Mean conversion</span><b>13.76 ms</b>Logs Insights</article>
+<article><span>P95 conversion</span><b>32 ms</b>Across the batch</article>
+<article><span>Failed attempts</span><b>6</b>Two files × three attempts</article>
+</section>
+<h2>From backlog to dead letters</h2>
+<p>These are exported AWS charts. Times are IST and each point represents one minute. Select any chart to enlarge it. The saved evidence works offline.</p>
+<section class="plots" aria-label="CloudWatch metric charts">
+<figure><a href="chart-1.png"><img src="chart-1.png" alt="Main queue depth and in-flight jobs"></a><figcaption>All 102 messages waited while the worker was off. Two remained in flight during retries.</figcaption></figure>
+<figure><a href="chart-2.png"><img src="chart-2.png" alt="Approximate age of oldest message"></a><figcaption>Waiting and retrying messages aged beyond the two-minute alarm threshold.</figcaption></figure>
+<figure><a href="chart-3.png"><img src="chart-3.png" alt="Dead-letter queue count"></a><figcaption>One earlier message was already present. The two new dead letters brought the visible total to three.</figcaption></figure>
+<figure><a href="chart-4.png"><img src="chart-4.png" alt="SQS send, receive and delete operations"></a><figcaption>Retries increase receives. The worker deleted receipts for the 100 successful jobs.</figcaption></figure>
+<figure><a href="chart-5.png"><img src="chart-5.png" alt="Worker CPU and memory utilization"></a><figcaption>CPU usage rose during conversion. Service utilization is averaged over the sample window.</figcaption></figure>
+<figure><a href="chart-6.png"><img src="chart-6.png" alt="Desired and running task counts"></a><figcaption>One task was requested and one ran. Their lines overlap when the counts match.</figcaption></figure>
+<figure><a href="chart-7.png"><img src="chart-7.png" alt="Completed images by minute"></a><figcaption>Eight completions landed in the first minute and 92 in the next. This short batch cannot establish a sustained rate.</figcaption></figure>
+<figure><a href="chart-8.png"><img src="chart-8.png" alt="Per-minute mean and P95 conversion latency"></a><figcaption>Per-minute percentiles vary. The figures at the top use the full batch and exclude queue wait and S3 transfers.</figcaption></figure>
+<figure><a href="chart-9.png"><img src="chart-9.png" alt="Processing errors in one-minute intervals"></a><figcaption>Two failures each at 10:17, 10:19 and 10:21 produced six INVALID_IMAGE events. CloudWatch connects the three samples across gaps.</figcaption></figure>
+</section>
+<aside>
+<strong>Alarm history</strong>
+<p>All five alarms entered ALARM during the observation window. The backlog and age alarms recovered. The DLQ alarm included the earlier message. The idle alarm initially evaluated pre-upload samples. None of these alarms changed capacity or sent messages.</p>
+<strong>Trace the batch</strong><br>
+Worker <code>bfbbba3ae31d</code> · Batch <code>phase6-c5fd5ccadd05423e90e960da8d6fd48f</code>
+<p><a href="../phase-6-cloudwatch.json">Metric samples, alarm history and query results</a> · <a href="../phase-6-live.txt">Live test log</a> · <a href="../phase-6-final.txt">Shutdown checks</a></p>
+</aside>
+</main>
+</body>
+</html>

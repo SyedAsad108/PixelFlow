@@ -1,0 +1,56 @@
+aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"]: Creating...
+aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"]: Creating...
+aws_iam_role_policy.task: Modifying... [id=pixelflow-dev-worker-task:process-image-events]
+aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"]: Creating...
+aws_ecs_task_definition.worker: Creating...
+aws_ecs_cluster.worker: Modifying... [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev]
+aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"]: Creation complete after 0s [id=pixelflow-dev-ProcessingTimeMs]
+aws_ecs_task_definition.worker: Creation complete after 0s [id=pixelflow-dev-worker]
+aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"]: Creation complete after 0s [id=pixelflow-dev-ProcessingErrors]
+aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"]: Creation complete after 0s [id=pixelflow-dev-ImagesProcessed]
+aws_iam_role_policy.task: Modifications complete after 1s [id=pixelflow-dev-worker-task:process-image-events]
+aws_ecs_cluster.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev, 00m10s elapsed]
+aws_ecs_cluster.worker: Modifications complete after 10s [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev]
+aws_ecs_service.worker: Modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker]
+aws_ecs_service.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker, 00m10s elapsed]
+aws_ecs_service.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker, 00m20s elapsed]
+aws_ecs_service.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker, 00m30s elapsed]
+aws_ecs_service.worker: Modifications complete after 36s [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker]
+aws_appautoscaling_target.worker: Creating...
+aws_appautoscaling_target.worker: Creation complete after 1s [id=service/pixelflow-dev/pixelflow-dev-worker]
+aws_cloudwatch_metric_alarm.health["backlog"]: Creating...
+aws_cloudwatch_metric_alarm.health["dlq"]: Creating...
+aws_cloudwatch_metric_alarm.health["age"]: Creating...
+aws_cloudwatch_metric_alarm.health["errors"]: Creating...
+aws_cloudwatch_metric_alarm.idle[0]: Creating...
+aws_cloudwatch_metric_alarm.health["age"]: Creation complete after 0s [id=pixelflow-dev-age]
+aws_cloudwatch_metric_alarm.idle[0]: Creation complete after 0s [id=pixelflow-dev-idle]
+aws_cloudwatch_metric_alarm.health["dlq"]: Creation complete after 0s [id=pixelflow-dev-dlq]
+aws_cloudwatch_metric_alarm.health["backlog"]: Creation complete after 0s [id=pixelflow-dev-backlog]
+aws_cloudwatch_metric_alarm.health["errors"]: Creation complete after 0s [id=pixelflow-dev-errors]
+aws_cloudwatch_dashboard.monitor[0]: Creating...
+aws_cloudwatch_dashboard.monitor[0]: Creation complete after 2s [id=pixelflow-dev]
+aws_ecs_task_definition.worker (deposed object 306f041f): Destroying... [id=pixelflow-dev-worker]
+aws_ecs_task_definition.worker: Destruction complete after 0s
+
+Apply complete! Resources: 11 added, 3 changed, 1 destroyed.
+
+Outputs:
+
+budget_name = "pixelflow-dev-monthly"
+dlq_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-dlq"
+dynamodb_table = "pixelflow-dev-jobs"
+input_bucket = "pixelflow-dev-originals-redacted"
+output_bucket = "pixelflow-dev-thumbnails-redacted"
+queue_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-jobs"
+region = "ap-south-1"
+worker_repository = "<account>.dkr.ecr.ap-south-1.amazonaws.com/pixelflow-dev-worker"
+worker_service = {
+  "cluster" = "pixelflow-dev"
+  "digest" = "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5"
+  "log_group" = "/ecs/pixelflow-dev-worker"
+  "maximum" = 1
+  "minimum" = 1
+  "service" = "pixelflow-dev-worker"
+  "task_role" = "pixelflow-dev-worker-task"
+}

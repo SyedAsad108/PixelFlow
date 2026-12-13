@@ -1,0 +1,192 @@
+Phase 8A - temporary non-ignored project snapshot. No AWS profile or live calls.
+uv.exe venv -q --python <python> .venv
+
+exit 0
+uv.exe pip install -q --python <temp>\.venv\Scripts\python.exe -r requirements-dev.txt
+
+exit 0
+uv.exe pip check --python <temp>\.venv\Scripts\python.exe
+Checked 42 packages in 6ms
+All installed packages are compatible
+
+exit 0
+python.exe --version
+Python 3.12.16
+
+exit 0
+ruff check --no-cache backend tests worker scripts load-testing
+All checks passed!
+
+exit 0
+python.exe -m pytest tests/api tests/unit -v --no-header --tb=short -W error
+============================= test session starts =============================
+collecting ... collected 149 items
+
+tests/api/test_contract.py::test_openapi_contract_and_dispatch_agree PASSED [  0%]
+tests/api/test_contract.py::test_signed_url_ttl_and_payload_binding PASSED [  1%]
+tests/api/test_contract.py::test_simultaneous_reservation_loser_recovers_existing_ticket PASSED [  2%]
+tests/api/test_contract.py::test_unexpected_errors_do_not_leak_details PASSED [  2%]
+tests/api/test_gateway.py::test_auth_required_on_every_route PASSED      [  3%]
+tests/api/test_gateway.py::test_invalid_identity[iss-other] PASSED       [  4%]
+tests/api/test_gateway.py::test_invalid_identity[aud-other] PASSED       [  4%]
+tests/api/test_gateway.py::test_invalid_identity[exp-0] PASSED           [  5%]
+tests/api/test_gateway.py::test_invalid_identity[exp-yesterday] PASSED   [  6%]
+tests/api/test_gateway.py::test_invalid_identity[sub-] PASSED            [  6%]
+tests/api/test_gateway.py::test_wrong_scope_denied PASSED                [  7%]
+tests/api/test_gateway.py::test_access_token_client_id_fallback PASSED   [  8%]
+tests/api/test_gateway.py::test_suspend_and_health PASSED                [  8%]
+tests/api/test_gateway.py::test_operator_metrics_current_stale_missing_partial PASSED [  9%]
+tests/api/test_gateway.py::test_cold_start_defaults_closed_and_requires_secure_cursor_parameter PASSED [ 10%]
+tests/api/test_journey.py::test_reservation_to_worker_to_thumbnail_and_replay PASSED [ 10%]
+tests/api/test_journey.py::test_corruption_remains_retrying_until_observed_dead_letter PASSED [ 11%]
+tests/api/test_journey.py::test_owner_isolation_old_rows_and_cursor_binding PASSED [ 12%]
+tests/api/test_journey.py::test_failure_cursor_advances_through_empty_page PASSED [ 12%]
+tests/api/test_journey.py::test_signing_confined_to_owned_target PASSED  [ 13%]
+tests/api/test_journey.py::test_dependency_errors_fail_closed[unsigned] PASSED [ 14%]
+tests/api/test_journey.py::test_dependency_errors_fail_closed[forbidden] PASSED [ 14%]
+tests/api/test_reservations.py::test_signed_reservation_and_replay PASSED [ 15%]
+tests/api/test_reservations.py::test_batch_append_owner_and_retry PASSED [ 16%]
+tests/api/test_reservations.py::test_batch_overflow_and_quota_roll_back PASSED [ 16%]
+tests/api/test_reservations.py::test_reject_input_before_writes[size-True-400] PASSED [ 17%]
+tests/api/test_reservations.py::test_reject_input_before_writes[size-0-400] PASSED [ 18%]
+tests/api/test_reservations.py::test_reject_input_before_writes[size-1.5-400] PASSED [ 18%]
+tests/api/test_reservations.py::test_reject_input_before_writes[size-10485761-413] PASSED [ 19%]
+tests/api/test_reservations.py::test_reject_input_before_writes[contentType-text/html-400] PASSED [ 20%]
+tests/api/test_reservations.py::test_reject_input_before_writes[contentType-image/png-400] PASSED [ 20%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-x/evil.jpg-400] PASSED [ 21%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-a\\b.jpg-400] PASSED [ 22%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-invalid\x00.jpg-400] PASSED [ 22%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-p\u202egpj.jpg-400] PASSED [ 23%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-\ud800.jpg-400] PASSED [ 24%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-abc-400] PASSED [ 24%]
+tests/api/test_reservations.py::test_reject_input_before_writes[filename-.jpg-400] PASSED [ 25%]
+tests/api/test_reservations.py::test_reject_input_before_writes[sha256-bad-400] PASSED [ 26%]
+tests/api/test_reservations.py::test_reject_input_before_writes[ownerId-bob-400] PASSED [ 26%]
+tests/api/test_reservations.py::test_reject_input_before_writes[originalBucket-local-thumbnails-400] PASSED [ 27%]
+tests/api/test_reservations.py::test_reject_batch[data0] PASSED          [ 28%]
+tests/api/test_reservations.py::test_reject_batch[data1] PASSED          [ 28%]
+tests/api/test_reservations.py::test_reject_batch[data2] PASSED          [ 29%]
+tests/api/test_reservations.py::test_reject_batch[data3] PASSED          [ 30%]
+tests/api/test_reservations.py::test_reject_batch[data4] PASSED          [ 30%]
+tests/api/test_reservations.py::test_validation_http PASSED              [ 31%]
+tests/api/test_reservations.py::test_max_size_and_matching_types PASSED  [ 32%]
+tests/unit/test_benchmark.py::test_comparison_checks_and_speedup PASSED  [ 32%]
+tests/unit/test_benchmark.py::test_percentiles_and_mixed_status PASSED   [ 33%]
+tests/unit/test_benchmark.py::test_duplicate_event_on_later_page PASSED  [ 34%]
+tests/unit/test_benchmark.py::test_no_cleanup_on_mismatched_output PASSED [ 34%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[landscape] PASSED [ 35%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[portrait] PASSED [ 36%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[square] PASSED [ 36%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[png] PASSED [ 37%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[webp] PASSED [ 38%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[small] PASSED [ 38%]
+tests/unit/test_image_processor.py::test_thumbnail_and_metadata[large] PASSED [ 39%]
+tests/unit/test_image_processor.py::test_exif_rotation_and_metadata_removal PASSED [ 40%]
+tests/unit/test_image_processor.py::test_transparency[PNG] PASSED        [ 40%]
+tests/unit/test_image_processor.py::test_transparency[WEBP] PASSED       [ 41%]
+tests/unit/test_image_processor.py::test_palette_transparency PASSED     [ 42%]
+tests/unit/test_image_processor.py::test_missing_tail[JPEG] PASSED       [ 42%]
+tests/unit/test_image_processor.py::test_missing_tail[PNG] PASSED        [ 43%]
+tests/unit/test_image_processor.py::test_missing_tail[WEBP] PASSED       [ 44%]
+tests/unit/test_image_processor.py::test_png_checksum PASSED             [ 44%]
+tests/unit/test_image_processor.py::test_unsupported_format PASSED       [ 45%]
+tests/unit/test_image_processor.py::test_animated_image PASSED           [ 46%]
+tests/unit/test_image_processor.py::test_limits_before_decode PASSED     [ 46%]
+tests/unit/test_image_processor.py::test_pillow_bomb_guard[warning] PASSED [ 47%]
+tests/unit/test_image_processor.py::test_pillow_bomb_guard[error] PASSED [ 48%]
+tests/unit/test_image_processor.py::test_webp_before_open[RGB-False-VP8 ] PASSED [ 48%]
+tests/unit/test_image_processor.py::test_webp_before_open[RGB-True-VP8L] PASSED [ 49%]
+tests/unit/test_image_processor.py::test_webp_before_open[RGBA-False-VP8X] PASSED [ 50%]
+tests/unit/test_image_processor.py::test_environment_overrides PASSED    [ 51%]
+tests/unit/test_image_processor.py::test_bad_environment[JPEG_QUALITY-101] PASSED [ 51%]
+tests/unit/test_image_processor.py::test_bad_environment[THUMBNAIL_WIDTH-0] PASSED [ 52%]
+tests/unit/test_image_processor.py::test_bad_environment[THUMBNAIL_HEIGHT-invalid] PASSED [ 53%]
+tests/unit/test_image_processor.py::test_bad_environment[MAX_IMAGE_BYTES--1] PASSED [ 53%]
+tests/unit/test_image_processor.py::test_bad_environment[MAX_IMAGE_PIXELS-0] PASSED [ 54%]
+tests/unit/test_local_tools.py::test_batch_100 PASSED                    [ 55%]
+tests/unit/test_local_tools.py::test_seed_and_dimensions[solid] PASSED   [ 55%]
+tests/unit/test_local_tools.py::test_seed_and_dimensions[textured] PASSED [ 56%]
+tests/unit/test_local_tools.py::test_seed_and_dimensions[noise] PASSED   [ 57%]
+tests/unit/test_local_tools.py::test_corrupt_dataset PASSED              [ 57%]
+tests/unit/test_local_tools.py::test_cli_uses_content_and_preserves_files PASSED [ 58%]
+tests/unit/test_local_tools.py::test_cli_rejection PASSED                [ 59%]
+tests/unit/test_local_tools.py::test_generator_guards PASSED             [ 59%]
+tests/unit/test_metadata.py::test_register_and_batch PASSED              [ 60%]
+tests/unit/test_metadata.py::test_claim_race_expiry_and_fencing PASSED   [ 61%]
+tests/unit/test_metadata.py::test_claim_rejects_changed_source PASSED    [ 61%]
+tests/unit/test_metadata.py::test_complete_then_replay PASSED            [ 62%]
+tests/unit/test_metadata.py::test_dlq_reconciliation_mixed_message PASSED [ 63%]
+tests/unit/test_metadata.py::test_retry_can_recover PASSED               [ 63%]
+tests/unit/test_metadata.py::test_no_ack_if_busy_or_database_down PASSED [ 64%]
+tests/unit/test_metadata.py::test_heartbeat_renews_both PASSED           [ 65%]
+tests/unit/test_metadata.py::test_reconciler_retains_message PASSED      [ 65%]
+tests/unit/test_metadata.py::test_live_verifier_skips_retained_failure_from_another_batch PASSED [ 66%]
+tests/unit/test_metadata.py::test_commit_failure_keeps_receipt_for_retry PASSED [ 67%]
+tests/unit/test_metadata.py::test_crash_after_put[True] PASSED           [ 67%]
+tests/unit/test_metadata.py::test_crash_after_put[False] PASSED          [ 68%]
+tests/unit/test_phase2.py::test_decode_and_multiple_records PASSED       [ 69%]
+tests/unit/test_phase2.py::test_never_delete_unknown_messages[foreign0] PASSED [ 69%]
+tests/unit/test_phase2.py::test_never_delete_unknown_messages[foreign1] PASSED [ 70%]
+tests/unit/test_phase2.py::test_never_delete_unknown_messages[{}] PASSED [ 71%]
+tests/unit/test_phase2.py::test_never_delete_unknown_messages[{"Event": "s3:TestEvent", "Bucket": "another"}] PASSED [ 71%]
+tests/unit/test_phase2.py::test_input_probe PASSED                       [ 72%]
+tests/unit/test_phase2.py::test_visibility_uses_latest_handle PASSED     [ 73%]
+tests/unit/test_phase2.py::test_redrive_only_acknowledges_dlq PASSED     [ 73%]
+tests/unit/test_phase2.py::test_cleanup_when_delivery_check_fails PASSED [ 74%]
+tests/unit/test_worker.py::test_multiple_records_worker_order PASSED     [ 75%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[not json] PASSED [ 75%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[[]] PASSED    [ 76%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[{}] PASSED    [ 77%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[{"Records":[]}] PASSED [ 77%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[{"Records":[null]}] PASSED [ 78%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[{"Event":"s3:TestEvent","Bucket":"foreign"}] PASSED [ 79%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[{"Event":"s3:TestEvent","Bucket":"source","Records":[]}] PASSED [ 79%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body7] PASSED [ 80%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body8] PASSED [ 81%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body9] PASSED [ 81%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body10] PASSED [ 82%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body11] PASSED [ 83%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body12] PASSED [ 83%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body13] PASSED [ 84%]
+tests/unit/test_worker.py::test_malformed_not_acknowledged[body14] PASSED [ 85%]
+tests/unit/test_worker.py::test_test_event PASSED                        [ 85%]
+tests/unit/test_worker.py::test_restrict_prefix PASSED                   [ 86%]
+tests/unit/test_worker.py::test_corruption_does_not_skip_other_records PASSED [ 87%]
+tests/unit/test_worker.py::test_aws_failures[get_object] PASSED          [ 87%]
+tests/unit/test_worker.py::test_aws_failures[put_object] PASSED          [ 88%]
+tests/unit/test_worker.py::test_aws_failures[delete_message] PASSED      [ 89%]
+tests/unit/test_worker.py::test_oversized_or_incomplete[99999999] PASSED [ 89%]
+tests/unit/test_worker.py::test_oversized_or_incomplete[100] PASSED      [ 90%]
+tests/unit/test_worker.py::test_redelivery_same_destination PASSED       [ 91%]
+tests/unit/test_worker.py::test_poll_once PASSED                         [ 91%]
+tests/unit/test_worker.py::test_protection_burst_and_expiry PASSED       [ 92%]
+tests/unit/test_worker.py::test_agent_outage_rate_limited PASSED         [ 93%]
+tests/unit/test_worker.py::test_protected_delay PASSED                   [ 93%]
+tests/unit/test_worker.py::test_drain_after_failure PASSED               [ 94%]
+tests/unit/test_worker.py::test_bounded_poll_errors PASSED               [ 95%]
+tests/unit/test_worker.py::test_stop_after_active_message PASSED         [ 95%]
+tests/unit/test_worker.py::test_stop_during_poll_releases_new_receipt PASSED [ 96%]
+tests/unit/test_worker.py::test_ecs_role_guard[None] PASSED              [ 97%]
+tests/unit/test_worker.py::test_ecs_role_guard[role] PASSED              [ 97%]
+tests/unit/test_worker.py::test_ecs_role_guard[static] PASSED            [ 98%]
+tests/unit/test_worker.py::test_ecs_role_guard[missing-endpoint] PASSED  [ 99%]
+tests/unit/test_worker.py::test_wrong_account_and_same_bucket PASSED     [100%]
+
+============================ 149 passed in 27.35s =============================
+
+exit 0
+python.exe scripts/audit_evidence.py
+Phase 1-7 archive 157 files, SHA256 of path/hash manifest 3250784df9ac4e655744fc1fbca236de6e6d9b0de828a9976c358780a3b593a1
+LT-01 {'COMPLETED': 100} workers 1 seconds 25.91 conversion P50/P95 ms 78 126
+LT-02 {'COMPLETED': 500} workers 1 seconds 116.947 conversion P50/P95 ms 75 132
+LT-03 {'COMPLETED': 1000} workers 1 seconds 234.16 conversion P50/P95 ms 73 123
+LT-04 {'COMPLETED': 1000} workers 5 seconds 194.409 conversion P50/P95 ms 73 124
+  observed seconds {'start_to_alarm': 158.731, 'alarm_to_policy': 0.172, 'policy_to_running_sample': 23.561, 'terminal_to_one': 690.008}
+LT-05 {'COMPLETED': 1000} workers 5 seconds 47.927 conversion P50/P95 ms 82 134
+LT-06 {'COMPLETED': 2000} workers 5 seconds 290.754 conversion P50/P95 ms 64 118
+  observed seconds {'start_to_alarm': 220.878, 'alarm_to_policy': 0.15, 'policy_to_running_sample': 23.029, 'terminal_to_one': 657.435}
+LT-07 {'COMPLETED': 500} workers 2 seconds 155.898 conversion P50/P95 ms 73 123
+LT-08 {'COMPLETED': 1000, 'FAILED': 10} workers 5 seconds 370.606 conversion P50/P95 ms 82 133
+PASS 7110 unique IDs, {'COMPLETED': 7100, 'FAILED': 10} and 3 matched replays
+
+exit 0

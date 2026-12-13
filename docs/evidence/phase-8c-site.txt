@@ -1,0 +1,5 @@
+All 36 private site objects match local build SHA256, bytes 2299434
+Four public access blocks enabled
+Anonymous HEAD index.html denied 403
+ECS desired, running, pending 0 0 0
+No writes by smoke check.

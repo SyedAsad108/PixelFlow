@@ -1,0 +1,27 @@
+tests\foundation.tftest.hcl... in progress
+  run "automatic_capacity"... pass
+  run "fixed_five"... pass
+  run "reject_unknown_worker_mode"... pass
+  run "idle_monitoring"... pass
+  run "monitoring"... pass
+  run "supervised_monitoring"... pass
+  run "reject_unlimited_logs"... pass
+  run "secure_worker"... pass
+  run "single_task_demo"... pass
+  run "job_metadata"... pass
+  run "private_storage"... pass
+  run "source_scoped_delivery"... pass
+  run "retry_and_isolation"... pass
+  run "budget_alerts"... pass
+  run "reject_short_dlq_retention"... pass
+  run "reject_invalid_identity"... pass
+  run "reject_missing_budget_details"... pass
+  run "reject_unencrypted_queues"... pass
+  run "no_development_observer"... pass
+  run "isolated_demo"... pass
+  run "reject_wildcard_origin"... pass
+  run "api_opt_in"... pass
+tests\foundation.tftest.hcl... tearing down
+tests\foundation.tftest.hcl... pass
+
+Success! 22 passed, 0 failed.

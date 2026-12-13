@@ -1,0 +1,41 @@
+  # aws_cloudwatch_log_group.worker will be created
+      + name                        = "/ecs/pixelflow-dev-worker"
+  # aws_ecs_cluster.worker will be created
+      + name     = "pixelflow-dev"
+  # aws_ecs_service.worker will be created
+      + desired_count                      = 1
+      + name                               = "pixelflow-dev-worker"
+  # aws_ecs_task_definition.worker will be created
+                          + name  = "AWS_REGION"
+                          + name  = "DYNAMODB_TABLE"
+                          + name  = "EXPECTED_TASK_ROLE"
+                          + name  = "INPUT_BUCKET"
+                          + name  = "JPEG_QUALITY"
+                          + name  = "MAX_IMAGE_BYTES"
+                          + name  = "MAX_IMAGE_PIXELS"
+                          + name  = "OUTPUT_BUCKET"
+                          + name  = "QUEUE_URL"
+                          + name  = "THUMBNAIL_HEIGHT"
+                          + name  = "THUMBNAIL_WIDTH"
+                  + name                   = "worker"
+      + cpu                      = "256"
+      + memory                   = "512"
+  # aws_iam_role.execution will be created
+      + name                  = "pixelflow-dev-worker-execution"
+  # aws_iam_role.task will be created
+      + name                  = "pixelflow-dev-worker-task"
+  # aws_iam_role_policy.execution will be created
+      + name        = "pull-image-and-log"
+  # aws_iam_role_policy.task will be created
+      + name        = "process-image-events"
+  # aws_internet_gateway.worker will be created
+  # aws_route_table.public will be created
+  # aws_route_table_association.public[0] will be created
+  # aws_route_table_association.public[1] will be created
+  # aws_security_group.worker will be created
+      + name                   = "pixelflow-dev-worker"
+  # aws_subnet.public[0] will be created
+  # aws_subnet.public[1] will be created
+  # aws_vpc.worker will be created
+Plan: 16 to add, 0 to change, 0 to destroy.
+  + worker_service    = {

@@ -1,0 +1,19 @@
+2026-12-13T05:14:09.048180+00:00 Verified idle development stack uploads/p7-lt-02-d523cb973fa040e18cfd887bf4ff99b5/
+LT-02 {'seconds': 0.12, 'timestamp': '2026-12-13T05:14:12.882+00:00', 'waiting': 0, 'inflight': 0, 'desired': 1, 'running': 1, 'pending': 0}
+LT-02 uploaded 500 in 6.76 seconds
+LT-02 terminal 500 ok 0 failed 116.947 seconds {'f8fd5555ed99': 500}
+Removed 500 originals and 500 thumbnails
+PASS LT-02 2026-12-13T05:16:23.450+00:00
+Traceback (most recent call last):
+  File "<repo>/load-testing\benchmark.py", line 356, in <module>
+    try:
+        ^
+  File "<repo>/load-testing\benchmark.py", line 279, in run_case
+    self.precheck()
+  File "<repo>/load-testing\benchmark.py", line 142, in precheck
+    self.preflight(allow_retained_dlq=True)
+  File "<repo>/tests\integration\phase3.py", line 84, in preflight
+    check(all(int(attrs["ApproximateNumberOfMessages" + suffix]) == 0
+  File "<repo>/tests\integration\phase3.py", line 29, in check
+    raise RuntimeError(description)
+RuntimeError: Use idle queues

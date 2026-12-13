@@ -1,0 +1,54 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 558B 0.0s done
+#1 DONE 0.1s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-alpine
+#2 ...
+
+#3 [auth] library/python:pull token for registry-1.docker.io
+#3 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.12-alpine
+#2 DONE 15.7s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 78B 0.0s done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [1/5] FROM docker.io/library/python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
+#6 resolve docker.io/library/python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
+#6 resolve docker.io/library/python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7 0.2s done
+#6 DONE 0.2s
+
+#5 [internal] load build context
+#5 transferring context: 12.27kB 0.2s done
+#5 DONE 0.3s
+
+#7 [2/5] WORKDIR /app
+#7 CACHED
+
+#8 [3/5] COPY requirements.txt ./worker/
+#8 CACHED
+
+#9 [4/5] RUN apk upgrade --no-cache     && python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: -r worker/requirements.txt     && python -m pip check     && python -c "from PIL import features; assert features.check('webp')"
+#9 CACHED
+
+#10 [5/5] COPY *.py ./worker/
+#10 DONE 0.3s
+
+#11 exporting to image
+#11 exporting layers
+#11 exporting layers 0.4s done
+#11 exporting manifest sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5 0.1s done
+#11 exporting config sha256:6d4b5816140d7f2a3ba43b8f40163d40d03e2179a24b84204a7d3bcd8c251f87 0.1s done
+#11 naming to docker.io/library/pixelflow-worker:phase7 done
+#11 unpacking to docker.io/library/pixelflow-worker:phase7
+#11 unpacking to docker.io/library/pixelflow-worker:phase7 0.2s done
+#11 DONE 0.8s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/qjynkbzb347oz1qorh2yk75p5

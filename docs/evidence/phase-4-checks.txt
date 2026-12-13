@@ -1,0 +1,6 @@
+Batch phase4-10f20bbb1ca44aecae260f8ab68d8280 rows 5 {'COMPLETED': 4, 'FAILED': 1}
+pixelflow-dev-originals-redacted empty True
+pixelflow-dev-thumbnails-redacted empty True
+pixelflow-dev-jobs visible/in-flight/delayed [0, 0, 0] visibility 120
+pixelflow-dev-dlq visible/in-flight/delayed [1, 0, 0] visibility 30
+Worker default lease 60 seconds

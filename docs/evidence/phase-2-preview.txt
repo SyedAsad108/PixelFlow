@@ -1,0 +1,18 @@
+Read-only Terraform preview, ap-south-1. Unsaved, non-deliverable test address. No apply.
+  # aws_budgets_budget.monthly will be created
+  # aws_s3_bucket.images["input"] will be created
+  # aws_s3_bucket.images["output"] will be created
+  # aws_s3_bucket_notification.uploads will be created
+  # aws_s3_bucket_ownership_controls.images["input"] will be created
+  # aws_s3_bucket_ownership_controls.images["output"] will be created
+  # aws_s3_bucket_policy.https["input"] will be created
+  # aws_s3_bucket_policy.https["output"] will be created
+  # aws_s3_bucket_public_access_block.images["input"] will be created
+  # aws_s3_bucket_public_access_block.images["output"] will be created
+  # aws_s3_bucket_server_side_encryption_configuration.images["input"] will be created
+  # aws_s3_bucket_server_side_encryption_configuration.images["output"] will be created
+  # aws_sqs_queue.failed will be created
+  # aws_sqs_queue.jobs will be created
+  # aws_sqs_queue_policy.uploads will be created
+  # aws_sqs_queue_redrive_allow_policy.failed will be created
+Plan: 16 to add, 0 to change, 0 to destroy.

@@ -1,0 +1,11 @@
+[
+    {
+        "imageDigest": "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5",
+        "imageTag": "phase7-b156740a5ba7"
+    },
+    {
+        "status": "COMPLETE",
+        "description": "The scan was completed successfully."
+    },
+    {}
+]

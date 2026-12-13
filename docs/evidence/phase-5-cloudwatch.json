@@ -1,0 +1,114 @@
+[
+  {
+    "task": "task-989e0e2f1958",
+    "timestamp": "2026-12-12T19:42:57.997+00:00",
+    "level": "INFO",
+    "workerId": "0f75c8e3d2a0",
+    "event": "task_role_verified",
+    "role": "pixelflow-dev-worker-task",
+    "source": "ecs-container"
+  },
+  {
+    "task": "task-989e0e2f1958",
+    "timestamp": "2026-12-12T19:42:58.320+00:00",
+    "level": "INFO",
+    "workerId": "0f75c8e3d2a0",
+    "event": "worker_started"
+  },
+  {
+    "task": "task-989e0e2f1958",
+    "timestamp": "2026-12-12T19:45:35.342+00:00",
+    "level": "INFO",
+    "workerId": "0f75c8e3d2a0",
+    "event": "thumbnail_written",
+    "messageId": "ce4fa3d9-3e73-476a-9469-0065ba5be9af",
+    "attempt": 1,
+    "imageId": "0f3b8ca1733fd92f237afc3e93e9d69f19d8785a546b27764da3e9f15b42c804",
+    "batchId": "phase5-fcd632f4c1434e0e8b28dc319d6a2a61",
+    "thumbnailKey": "thumbnails/0f3b8ca1733fd92f237afc3e93e9d69f19d8785a546b27764da3e9f15b42c804.jpg",
+    "elapsedMs": 360,
+    "originalFormat": "JPEG",
+    "originalWidth": 640,
+    "originalHeight": 480,
+    "originalSize": 5429,
+    "thumbnailFormat": "JPEG",
+    "thumbnailWidth": 300,
+    "thumbnailHeight": 225,
+    "thumbnailSize": 1769,
+    "processingTimeMs": 75
+  },
+  {
+    "task": "task-989e0e2f1958",
+    "timestamp": "2026-12-12T19:45:35.348+00:00",
+    "level": "INFO",
+    "workerId": "0f75c8e3d2a0",
+    "event": "acknowledged",
+    "messageId": "ce4fa3d9-3e73-476a-9469-0065ba5be9af",
+    "attempt": 1,
+    "records": 1
+  },
+  {
+    "task": "task-989e0e2f1958",
+    "timestamp": "2026-12-12T19:46:11.158+00:00",
+    "level": "INFO",
+    "workerId": "0f75c8e3d2a0",
+    "event": "worker_stopped",
+    "failedMessages": 0
+  },
+  {
+    "task": "task-7862f02e0ece",
+    "timestamp": "2026-12-12T19:46:49.279+00:00",
+    "level": "INFO",
+    "workerId": "01dcf102d708",
+    "event": "task_role_verified",
+    "role": "pixelflow-dev-worker-task",
+    "source": "ecs-container"
+  },
+  {
+    "task": "task-7862f02e0ece",
+    "timestamp": "2026-12-12T19:46:49.672+00:00",
+    "level": "INFO",
+    "workerId": "01dcf102d708",
+    "event": "worker_started"
+  },
+  {
+    "task": "task-7862f02e0ece",
+    "timestamp": "2026-12-12T19:47:02.515+00:00",
+    "level": "INFO",
+    "workerId": "01dcf102d708",
+    "event": "thumbnail_written",
+    "messageId": "f327aefb-6afc-4eea-afee-83bc8ae00cef",
+    "attempt": 1,
+    "imageId": "7973b5d1b42c1de43071c633c8b2800effae4d65f1555b1423bf50f8d93eca7d",
+    "batchId": "phase5-fcd632f4c1434e0e8b28dc319d6a2a61",
+    "thumbnailKey": "thumbnails/7973b5d1b42c1de43071c633c8b2800effae4d65f1555b1423bf50f8d93eca7d.jpg",
+    "elapsedMs": 498,
+    "originalFormat": "JPEG",
+    "originalWidth": 640,
+    "originalHeight": 480,
+    "originalSize": 5429,
+    "thumbnailFormat": "JPEG",
+    "thumbnailWidth": 300,
+    "thumbnailHeight": 225,
+    "thumbnailSize": 1769,
+    "processingTimeMs": 129
+  },
+  {
+    "task": "task-7862f02e0ece",
+    "timestamp": "2026-12-12T19:47:02.521+00:00",
+    "level": "INFO",
+    "workerId": "01dcf102d708",
+    "event": "acknowledged",
+    "messageId": "f327aefb-6afc-4eea-afee-83bc8ae00cef",
+    "attempt": 1,
+    "records": 1
+  },
+  {
+    "task": "task-7862f02e0ece",
+    "timestamp": "2026-12-12T19:47:42.530+00:00",
+    "level": "INFO",
+    "workerId": "01dcf102d708",
+    "event": "worker_stopped",
+    "failedMessages": 0
+  }
+]

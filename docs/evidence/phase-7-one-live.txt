@@ -1,0 +1,17 @@
+2026-12-13T05:10:51.351207+00:00 Verified idle development stack uploads/p7-lt-01-17a5bd27d2cd4fb4aa262fe395c3e0af/
+LT-01 {'seconds': 0.11, 'timestamp': '2026-12-13T05:11:17.620+00:00', 'waiting': 0, 'inflight': 0, 'desired': 1, 'running': 1, 'pending': 0}
+LT-01 uploaded 100 in 2.137 seconds
+LT-01 terminal 100 ok 0 failed 25.91 seconds {'f8fd5555ed99': 100}
+Traceback (most recent call last):
+  File "<repo>/load-testing\benchmark.py", line 348, in <module>
+    parser.add_argument("--replay", action="store_true", help="LT-09 after LT-01 only")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/load-testing\benchmark.py", line 310, in run_case
+    table(self.out / "jobs.csv", jobs)
+        ^^^^^^^^^^^^^^^^^^
+  File "<repo>/load-testing\benchmark.py", line 265, in replay
+    logGroupName=self.cfg["log_group"],
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/tests\integration\phase5.py", line 27, in wait_for
+    raise TimeoutError(description)
+TimeoutError: Replay acknowledgements

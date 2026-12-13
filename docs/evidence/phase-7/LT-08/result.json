@@ -1,0 +1,57 @@
+{
+  "case": "LT-08",
+  "mode": "five",
+  "batch": "p7-lt-08-eedf7f11beef41c2977c5899921de8d2",
+  "expected": 1010,
+  "datasetSHA256": "0354713b21bc5acc5037fd610e3586a8079d03711973b73430b522d0e474bb8d",
+  "concurrency": 25,
+  "workerDigest": "sha256:b156740a5ba752501ad2fab90149f3402aac4da6574dd77f973b4b9fd7c117f5",
+  "delaySeconds": 0,
+  "initial": 5,
+  "dlqBaseline": 3,
+  "start": "2026-12-13T06:00:04.026+00:00",
+  "uploadStart": "2026-12-13T06:00:04.152+00:00",
+  "uploadFinish": "2026-12-13T06:00:17.945+00:00",
+  "uploadSeconds": 13.793,
+  "uploads": 1010,
+  "uploadFailures": 0,
+  "uploadsPerSecond": 73.226,
+  "terminal": "2026-12-13T06:06:14.632+00:00",
+  "durationSeconds": 370.606,
+  "activeSeconds": 368.49,
+  "successful": 1000,
+  "failed": 10,
+  "successPercent": 99.01,
+  "retries": 20,
+  "workers": {
+    "eb760d27edc8": 199,
+    "f20d2318a6ee": 201,
+    "0cfa4ba1a22c": 197,
+    "b6beeae90085": 201,
+    "c142d5cf18aa": 202
+  },
+  "conversionMs": {
+    "mean": 85.552,
+    "p50": 82,
+    "p95": 133,
+    "max": 173
+  },
+  "firstAttemptWaitMs": {
+    "mean": 17044.52,
+    "p50": 17067.0,
+    "p95": 31992.0,
+    "max": 33515.0
+  },
+  "endToEndMs": {
+    "mean": 20692.851,
+    "p50": 17528.0,
+    "p95": 32472.0,
+    "max": 368886.0
+  },
+  "imagesPerSecond": 2.698,
+  "processingPerSecond": 2.714,
+  "peakQueue": 682,
+  "peakWorkers": 5,
+  "scaleResponseSeconds": null,
+  "estimatedMarginalUSD": 0.03103
+}

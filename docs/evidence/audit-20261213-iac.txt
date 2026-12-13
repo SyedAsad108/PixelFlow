@@ -1,0 +1,16 @@
+Downloading botocore (12.7MiB)
+Downloading beartype (1.5MiB)
+Downloading checkov (2.3MiB)
+Downloading pywin32 (6.6MiB)
+Downloading networkx (1.8MiB)
+Downloading rustworkx (2.2MiB)
+Downloading numpy (12.0MiB)
+Downloading pydantic-core (2.2MiB)
+Downloading cloudsplaining (1.7MiB)
+ Downloaded beartype
+ Downloaded cloudsplaining
+ Downloaded networkx
+ Downloaded pydantic-core
+ Downloaded rustworkx
+ Downloaded checkov
+checkov exit 2

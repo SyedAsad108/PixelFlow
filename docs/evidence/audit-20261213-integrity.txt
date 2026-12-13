@@ -1,0 +1,12 @@
+Phase 1-7 archive 157 files, SHA256 of path/hash manifest 3250784df9ac4e655744fc1fbca236de6e6d9b0de828a9976c358780a3b593a1
+LT-01 {'COMPLETED': 100} workers 1 seconds 25.91 conversion P50/P95 ms 78 126
+LT-02 {'COMPLETED': 500} workers 1 seconds 116.947 conversion P50/P95 ms 75 132
+LT-03 {'COMPLETED': 1000} workers 1 seconds 234.16 conversion P50/P95 ms 73 123
+LT-04 {'COMPLETED': 1000} workers 5 seconds 194.409 conversion P50/P95 ms 73 124
+  observed seconds {'start_to_alarm': 158.731, 'alarm_to_policy': 0.172, 'policy_to_running_sample': 23.561, 'terminal_to_one': 690.008}
+LT-05 {'COMPLETED': 1000} workers 5 seconds 47.927 conversion P50/P95 ms 82 134
+LT-06 {'COMPLETED': 2000} workers 5 seconds 290.754 conversion P50/P95 ms 64 118
+  observed seconds {'start_to_alarm': 220.878, 'alarm_to_policy': 0.15, 'policy_to_running_sample': 23.029, 'terminal_to_one': 657.435}
+LT-07 {'COMPLETED': 500} workers 2 seconds 155.898 conversion P50/P95 ms 73 123
+LT-08 {'COMPLETED': 1000, 'FAILED': 10} workers 5 seconds 370.606 conversion P50/P95 ms 82 133
+PASS 7110 unique IDs, {'COMPLETED': 7100, 'FAILED': 10} and 3 matched replays

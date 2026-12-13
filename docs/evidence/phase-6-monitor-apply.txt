@@ -1,0 +1,62 @@
+aws_cloudwatch_query_definition.worker["retries"]: Creating...
+aws_cloudwatch_query_definition.worker["failures"]: Creating...
+aws_cloudwatch_query_definition.worker["image"]: Creating...
+aws_cloudwatch_query_definition.worker["workers"]: Creating...
+aws_cloudwatch_query_definition.worker["activity"]: Creating...
+aws_cloudwatch_query_definition.worker["latency"]: Creating...
+aws_cloudwatch_log_group.performance: Creating...
+aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"]: Creating...
+aws_cloudwatch_query_definition.worker["throughput"]: Creating...
+aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"]: Creating...
+aws_cloudwatch_query_definition.worker["workers"]: Creation complete after 0s [id=a091d131-3d4f-493a-8e33-7ebeae6f5f10]
+aws_cloudwatch_query_definition.worker["failures"]: Creation complete after 0s [id=3a5f0031-c596-48bd-aa3e-1e94466a7154]
+aws_cloudwatch_log_metric_filter.worker["ProcessingErrors"]: Creation complete after 0s [id=pixelflow-dev-ProcessingErrors]
+aws_cloudwatch_query_definition.worker["throughput"]: Creation complete after 0s [id=2d22f87e-f995-4c79-a407-f302d9517147]
+aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"]: Creating...
+aws_cloudwatch_query_definition.worker["latency"]: Creation complete after 0s [id=7744623c-a527-4f61-9b92-492426d466b9]
+aws_cloudwatch_query_definition.worker["image"]: Creation complete after 0s [id=ffb9262f-834b-48ea-a998-7466e47202ed]
+aws_cloudwatch_query_definition.worker["retries"]: Creation complete after 0s [id=87a6455f-4ead-4cb4-81ac-5eba4726ea2f]
+aws_cloudwatch_metric_alarm.health["age"]: Creating...
+aws_cloudwatch_metric_alarm.health["backlog"]: Creating...
+aws_cloudwatch_metric_alarm.health["errors"]: Creating...
+aws_cloudwatch_metric_alarm.health["dlq"]: Creating...
+aws_cloudwatch_metric_alarm.idle: Creating...
+aws_cloudwatch_query_definition.worker["activity"]: Creation complete after 0s [id=88023e40-3459-42a8-8efc-25d58e6fdf69]
+aws_cloudwatch_log_group.performance: Creation complete after 0s [id=/aws/ecs/containerinsights/pixelflow-dev/performance]
+aws_cloudwatch_log_metric_filter.worker["ProcessingTimeMs"]: Creation complete after 0s [id=pixelflow-dev-ProcessingTimeMs]
+aws_ecs_cluster.worker: Modifying... [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev]
+aws_cloudwatch_log_metric_filter.worker["ImagesProcessed"]: Creation complete after 0s [id=pixelflow-dev-ImagesProcessed]
+aws_cloudwatch_metric_alarm.health["backlog"]: Creation complete after 0s [id=pixelflow-dev-backlog]
+aws_cloudwatch_metric_alarm.idle: Creation complete after 0s [id=pixelflow-dev-idle]
+aws_cloudwatch_metric_alarm.health["age"]: Creation complete after 0s [id=pixelflow-dev-age]
+aws_cloudwatch_metric_alarm.health["dlq"]: Creation complete after 0s [id=pixelflow-dev-dlq]
+aws_cloudwatch_metric_alarm.health["errors"]: Creation complete after 0s [id=pixelflow-dev-errors]
+aws_cloudwatch_dashboard.monitor: Creating...
+aws_cloudwatch_dashboard.monitor: Creation complete after 1s [id=pixelflow-dev]
+aws_ecs_cluster.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev, 00m10s elapsed]
+aws_ecs_cluster.worker: Modifications complete after 10s [id=arn:aws:ecs:ap-south-1:<account>:cluster/pixelflow-dev]
+aws_ecs_service.worker: Modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker]
+aws_ecs_service.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker, 00m10s elapsed]
+aws_ecs_service.worker: Still modifying... [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker, 00m20s elapsed]
+aws_ecs_service.worker: Modifications complete after 24s [id=arn:aws:ecs:ap-south-1:<account>:service/pixelflow-dev/pixelflow-dev-worker]
+
+Apply complete! Resources: 17 added, 2 changed, 0 destroyed.
+
+Outputs:
+
+budget_name = "pixelflow-dev-monthly"
+dlq_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-dlq"
+dynamodb_table = "pixelflow-dev-jobs"
+input_bucket = "pixelflow-dev-originals-redacted"
+output_bucket = "pixelflow-dev-thumbnails-redacted"
+queue_url = "https://sqs.ap-south-1.amazonaws.com/<account>/pixelflow-dev-jobs"
+region = "ap-south-1"
+worker_repository = "<account>.dkr.ecr.ap-south-1.amazonaws.com/pixelflow-dev-worker"
+worker_service = {
+  "cluster" = "pixelflow-dev"
+  "desired" = 1
+  "digest" = "sha256:94e36517389bb3440df6bfd1434ab6eb398ae23f1b4b8c480d843a40e4464c94"
+  "log_group" = "/ecs/pixelflow-dev-worker"
+  "service" = "pixelflow-dev-worker"
+  "task_role" = "pixelflow-dev-worker-task"
+}

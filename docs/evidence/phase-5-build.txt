@@ -1,0 +1,7 @@
+#1 [internal] load build definition from Dockerfile
+#6 [1/5] FROM docker.io/library/python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
+#9 12.76 Successfully installed Pillow-13.0.0 boto3-1.44.23 botocore-1.44.23 jmespath-1.1.0 python-dateutil-2.9.0.post0 s3transfer-0.19.3 six-1.17.0 urllib3-2.8.0
+#9 14.25 No broken requirements found.
+#11 exporting manifest sha256:94e36517389bb3440df6bfd1434ab6eb398ae23f1b4b8c480d843a40e4464c94 0.0s done
+#11 naming to docker.io/library/pixelflow-worker:phase5 done
+linux/amd64 10001:10001 sha256:94e36517389bb3440df6bfd1434ab6eb398ae23f1b4b8c480d843a40e4464c94

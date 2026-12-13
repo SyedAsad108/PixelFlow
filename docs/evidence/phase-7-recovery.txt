@@ -1,0 +1,3 @@
+PASS LT-09 three duplicate events logged with unchanged job rows
+PASS LT-01 baseline and LT-09 unchanged final status, timestamps and attempt counts
+Removed 100 originals and 100 thumbnails

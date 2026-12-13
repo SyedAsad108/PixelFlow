@@ -1,0 +1,110 @@
+{
+  "time": "2026-12-13T05:27:37.031843+00:00",
+  "resource": "service/pixelflow-dev/pixelflow-dev-worker",
+  "minimum": 1,
+  "maximum": 5,
+  "policies": {
+    "pixelflow-dev-queue-in": {
+      "AdjustmentType": "ChangeInCapacity",
+      "StepAdjustments": [
+        {
+          "MetricIntervalUpperBound": 0.0,
+          "ScalingAdjustment": -1
+        }
+      ],
+      "Cooldown": 60,
+      "MetricAggregationType": "Maximum"
+    },
+    "pixelflow-dev-queue-out": {
+      "AdjustmentType": "ChangeInCapacity",
+      "StepAdjustments": [
+        {
+          "MetricIntervalLowerBound": 150.0,
+          "MetricIntervalUpperBound": 450.0,
+          "ScalingAdjustment": 2
+        },
+        {
+          "MetricIntervalLowerBound": 0.0,
+          "MetricIntervalUpperBound": 150.0,
+          "ScalingAdjustment": 1
+        },
+        {
+          "MetricIntervalLowerBound": 450.0,
+          "ScalingAdjustment": 4
+        }
+      ],
+      "Cooldown": 60,
+      "MetricAggregationType": "Maximum"
+    }
+  },
+  "alarms": {
+    "pixelflow-dev-idle": {
+      "Dimensions": [],
+      "Threshold": 0.0,
+      "ComparisonOperator": "LessThanOrEqualToThreshold",
+      "EvaluationPeriods": 3,
+      "Metrics": [
+        {
+          "Id": "total",
+          "Expression": "IF((FILL(waiting,-1) >= 0) AND (FILL(busy,-1) >= 0), waiting + busy)",
+          "ReturnData": true
+        },
+        {
+          "Id": "waiting",
+          "MetricStat": {
+            "Metric": {
+              "Namespace": "AWS/SQS",
+              "MetricName": "ApproximateNumberOfMessagesVisible",
+              "Dimensions": [
+                {
+                  "Name": "QueueName",
+                  "Value": "pixelflow-dev-jobs"
+                }
+              ]
+            },
+            "Period": 60,
+            "Stat": "Maximum"
+          },
+          "ReturnData": false
+        },
+        {
+          "Id": "busy",
+          "MetricStat": {
+            "Metric": {
+              "Namespace": "AWS/SQS",
+              "MetricName": "ApproximateNumberOfMessagesNotVisible",
+              "Dimensions": [
+                {
+                  "Name": "QueueName",
+                  "Value": "pixelflow-dev-jobs"
+                }
+              ]
+            },
+            "Period": 60,
+            "Stat": "Maximum"
+          },
+          "ReturnData": false
+        }
+      ],
+      "TreatMissingData": "notBreaching",
+      "action": "pixelflow-dev-queue-in"
+    },
+    "pixelflow-dev-backlog": {
+      "Dimensions": [
+        {
+          "Name": "QueueName",
+          "Value": "pixelflow-dev-jobs"
+        }
+      ],
+      "Namespace": "AWS/SQS",
+      "Period": 60,
+      "Statistic": "Maximum",
+      "Threshold": 51.0,
+      "MetricName": "ApproximateNumberOfMessagesVisible",
+      "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+      "EvaluationPeriods": 1,
+      "TreatMissingData": "notBreaching",
+      "action": "pixelflow-dev-queue-out"
+    }
+  }
+}

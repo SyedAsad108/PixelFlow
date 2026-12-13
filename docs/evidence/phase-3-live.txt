@@ -1,0 +1,20 @@
+2026-12-12T19:12:07.317440+00:00 Verified idle development stack uploads/phase3-1ce4b6943d19430fab5da4f9597c1eed/
+{"timestamp": "2026-12-12T19:12:10.013+00:00", "level": "INFO", "workerId": "9a0fc94445c1", "event": "thumbnail_written", "messageId": "dd1ca2ab-971c-4df8-bf36-8e5ffa67c5df", "attempt": 1, "thumbnailKey": "thumbnails/60e562f63da8f9effeaefc146432117a430e5404b28e55fca8a0077256868d7d.jpg", "elapsedMs": 578, "originalFormat": "JPEG", "originalWidth": 640, "originalHeight": 480, "originalSize": 5429, "thumbnailFormat": "JPEG", "thumbnailWidth": 300, "thumbnailHeight": 225, "thumbnailSize": 1769, "processingTimeMs": 167}
+PASS worker 9a0fc94445c1 exited, 1 messages acknowledged, 1 JPEGs downloaded and verified
+PASS worker 141d272e66d5 exited, 50 messages acknowledged, 50 JPEGs downloaded and verified
+PASS worker stopped, 3 messages visible before restart
+PASS worker 339a65975005 exited, 3 messages acknowledged, 3 JPEGs downloaded and verified
+Terminated child PID 18660 before S3 PUT, message a33043af-f3c1-4903-a1e6-52f445ba2547
+{"timestamp": "2026-12-12T19:14:49.355+00:00", "level": "INFO", "workerId": "9c7685052f5b", "event": "thumbnail_written", "messageId": "a33043af-f3c1-4903-a1e6-52f445ba2547", "attempt": 2, "thumbnailKey": "thumbnails/07e06816442d92c058cd10a5a01a26351e623651ff5f3deca1bf9ad67801b970.jpg", "elapsedMs": 359, "originalFormat": "PNG", "originalWidth": 320, "originalHeight": 640, "originalSize": 1932, "thumbnailFormat": "JPEG", "thumbnailWidth": 150, "thumbnailHeight": 300, "thumbnailSize": 1389, "processingTimeMs": 5}
+{"timestamp": "2026-12-12T19:14:49.402+00:00", "level": "INFO", "workerId": "9c7685052f5b", "event": "acknowledged", "messageId": "a33043af-f3c1-4903-a1e6-52f445ba2547", "attempt": 2, "records": 1}
+PASS same message recovered after 119.8s, JPEG verified
+{"timestamp": "2026-12-12T19:14:50.875+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "00365809-e7af-41d5-97ba-a72b6da58e69", "attempt": 1, "thumbnailKey": "thumbnails/65e368d8f9936942639ef876cbd6f75c19bdbd95705108f343194596e199bced.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+{"timestamp": "2026-12-12T19:14:52.009+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "e39eab19-2dac-4d18-9dcb-5608b0d239c8", "attempt": 1, "thumbnailKey": "thumbnails/2f7a2e97ce978b356959561acb9aed234432c080840bd7225e8d5f2978ffb748.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+{"timestamp": "2026-12-12T19:14:56.211+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "00365809-e7af-41d5-97ba-a72b6da58e69", "attempt": 2, "thumbnailKey": "thumbnails/65e368d8f9936942639ef876cbd6f75c19bdbd95705108f343194596e199bced.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+{"timestamp": "2026-12-12T19:14:57.347+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "e39eab19-2dac-4d18-9dcb-5608b0d239c8", "attempt": 2, "thumbnailKey": "thumbnails/2f7a2e97ce978b356959561acb9aed234432c080840bd7225e8d5f2978ffb748.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+{"timestamp": "2026-12-12T19:15:01.559+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "00365809-e7af-41d5-97ba-a72b6da58e69", "attempt": 3, "thumbnailKey": "thumbnails/65e368d8f9936942639ef876cbd6f75c19bdbd95705108f343194596e199bced.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+{"timestamp": "2026-12-12T19:15:02.728+00:00", "level": "ERROR", "workerId": "9c7685052f5b", "event": "record_failed", "messageId": "e39eab19-2dac-4d18-9dcb-5608b0d239c8", "attempt": 3, "thumbnailKey": "thumbnails/2f7a2e97ce978b356959561acb9aed234432c080840bd7225e8d5f2978ffb748.jpg", "stage": "process", "error": "INVALID_IMAGE"}
+PASS both corrupt images failed on attempts 1, 2, 3 and reached DLQ
+PASS 55 valid images, 2 corrupt images, both queues quiet
+Removed 57 objects from pixelflow-dev-originals-redacted
+Removed 55 objects from pixelflow-dev-thumbnails-redacted

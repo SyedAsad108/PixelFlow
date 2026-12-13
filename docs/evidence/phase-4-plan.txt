@@ -1,0 +1,13 @@
+  # aws_dynamodb_table.jobs will be created
+      + billing_mode     = "PAY_PER_REQUEST"
+      + hash_key         = "imageId"
+      + name             = "pixelflow-dev-jobs"
+          + name = "batchId"
+          + name = "imageId"
+          + hash_key           = (known after apply)
+          + name               = "batchId-index"
+          + projection_type    = "ALL"
+              + attribute_name = "batchId"
+              + key_type       = "HASH"
+Plan: 1 to add, 0 to change, 0 to destroy.
+  + dynamodb_table = "pixelflow-dev-jobs"

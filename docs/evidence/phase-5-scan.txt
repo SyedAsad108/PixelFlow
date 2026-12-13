@@ -1,0 +1,2 @@
+ECR scan status COMPLETE
+Reported severity counts {}

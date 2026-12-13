@@ -1,0 +1,328 @@
+{
+  "batch": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+  "start": "2026-12-13T04:46:00+00:00",
+  "end": "2026-12-13T04:56:33.301813+00:00",
+  "dlqBaseline": 1,
+  "metrics": {
+    "AWS/SQS/pixelflow-dev-jobs/ApproximateNumberOfMessagesVisible/Maximum": {
+      "2026-12-13T10:16:00+05:30": 0.0,
+      "2026-12-13T10:17:00+05:30": 102.0,
+      "2026-12-13T10:18:00+05:30": 0.0,
+      "2026-12-13T10:19:00+05:30": 0.0,
+      "2026-12-13T10:20:00+05:30": 0.0,
+      "2026-12-13T10:21:00+05:30": 0.0,
+      "2026-12-13T10:22:00+05:30": 0.0,
+      "2026-12-13T10:23:00+05:30": 0.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/SQS/pixelflow-dev-jobs/ApproximateNumberOfMessagesNotVisible/Maximum": {
+      "2026-12-13T10:16:00+05:30": 0.0,
+      "2026-12-13T10:17:00+05:30": 0.0,
+      "2026-12-13T10:18:00+05:30": 2.0,
+      "2026-12-13T10:19:00+05:30": 2.0,
+      "2026-12-13T10:20:00+05:30": 2.0,
+      "2026-12-13T10:21:00+05:30": 2.0,
+      "2026-12-13T10:22:00+05:30": 2.0,
+      "2026-12-13T10:23:00+05:30": 2.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/SQS/pixelflow-dev-jobs/ApproximateAgeOfOldestMessage/Maximum": {
+      "2026-12-13T10:16:00+05:30": 0.0,
+      "2026-12-13T10:17:00+05:30": 50.0,
+      "2026-12-13T10:18:00+05:30": 117.0,
+      "2026-12-13T10:19:00+05:30": 175.0,
+      "2026-12-13T10:20:00+05:30": 191.0,
+      "2026-12-13T10:21:00+05:30": 265.0,
+      "2026-12-13T10:22:00+05:30": 360.0,
+      "2026-12-13T10:23:00+05:30": 415.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/SQS/pixelflow-dev-dlq/ApproximateNumberOfMessagesVisible/Maximum": {
+      "2026-12-13T10:16:00+05:30": 1.0,
+      "2026-12-13T10:17:00+05:30": 1.0,
+      "2026-12-13T10:18:00+05:30": 1.0,
+      "2026-12-13T10:19:00+05:30": 1.0,
+      "2026-12-13T10:20:00+05:30": 1.0,
+      "2026-12-13T10:21:00+05:30": 1.0,
+      "2026-12-13T10:22:00+05:30": 1.0,
+      "2026-12-13T10:23:00+05:30": 1.0,
+      "2026-12-13T10:24:00+05:30": 1.0,
+      "2026-12-13T10:25:00+05:30": 3.0
+    },
+    "AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesSent/Sum": {
+      "2026-12-13T10:16:00+05:30": 102.0,
+      "2026-12-13T10:17:00+05:30": 0.0,
+      "2026-12-13T10:18:00+05:30": 0.0,
+      "2026-12-13T10:19:00+05:30": 0.0,
+      "2026-12-13T10:20:00+05:30": 0.0,
+      "2026-12-13T10:21:00+05:30": 0.0,
+      "2026-12-13T10:22:00+05:30": 0.0,
+      "2026-12-13T10:23:00+05:30": 0.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesReceived/Sum": {
+      "2026-12-13T10:16:00+05:30": 0.0,
+      "2026-12-13T10:17:00+05:30": 11.0,
+      "2026-12-13T10:18:00+05:30": 91.0,
+      "2026-12-13T10:19:00+05:30": 2.0,
+      "2026-12-13T10:20:00+05:30": 0.0,
+      "2026-12-13T10:21:00+05:30": 2.0,
+      "2026-12-13T10:22:00+05:30": 0.0,
+      "2026-12-13T10:23:00+05:30": 0.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/SQS/pixelflow-dev-jobs/NumberOfMessagesDeleted/Sum": {
+      "2026-12-13T10:16:00+05:30": 0.0,
+      "2026-12-13T10:17:00+05:30": 8.0,
+      "2026-12-13T10:18:00+05:30": 92.0,
+      "2026-12-13T10:19:00+05:30": 0.0,
+      "2026-12-13T10:20:00+05:30": 0.0,
+      "2026-12-13T10:21:00+05:30": 0.0,
+      "2026-12-13T10:22:00+05:30": 0.0,
+      "2026-12-13T10:23:00+05:30": 0.0,
+      "2026-12-13T10:24:00+05:30": 0.0,
+      "2026-12-13T10:25:00+05:30": 0.0
+    },
+    "AWS/ECS/pixelflow-dev/pixelflow-dev-worker/CPUUtilization/Average": {
+      "2026-12-13T10:17:00+05:30": 0.0,
+      "2026-12-13T10:18:00+05:30": 48.362439658492804,
+      "2026-12-13T10:19:00+05:30": 0.0853227029244105,
+      "2026-12-13T10:20:00+05:30": 0.0291060929497083,
+      "2026-12-13T10:21:00+05:30": 0.0,
+      "2026-12-13T10:22:00+05:30": 0.0,
+      "2026-12-13T10:23:00+05:30": 0.0,
+      "2026-12-13T10:24:00+05:30": 0.0
+    },
+    "AWS/ECS/pixelflow-dev/pixelflow-dev-worker/MemoryUtilization/Average": {
+      "2026-12-13T10:17:00+05:30": 0.0,
+      "2026-12-13T10:18:00+05:30": 8.268229166666666,
+      "2026-12-13T10:19:00+05:30": 9.9609375,
+      "2026-12-13T10:20:00+05:30": 9.9609375,
+      "2026-12-13T10:21:00+05:30": 9.9609375,
+      "2026-12-13T10:22:00+05:30": 9.9609375,
+      "2026-12-13T10:23:00+05:30": 9.9609375,
+      "2026-12-13T10:24:00+05:30": 9.9609375
+    },
+    "ECS/ContainerInsights/pixelflow-dev/pixelflow-dev-worker/DesiredTaskCount/Maximum": {
+      "2026-12-13T10:17:00+05:30": 1.0,
+      "2026-12-13T10:18:00+05:30": 1.0,
+      "2026-12-13T10:19:00+05:30": 1.0,
+      "2026-12-13T10:20:00+05:30": 1.0,
+      "2026-12-13T10:21:00+05:30": 1.0,
+      "2026-12-13T10:22:00+05:30": 1.0,
+      "2026-12-13T10:23:00+05:30": 1.0,
+      "2026-12-13T10:24:00+05:30": 1.0,
+      "2026-12-13T10:25:00+05:30": 1.0
+    },
+    "ECS/ContainerInsights/pixelflow-dev/pixelflow-dev-worker/RunningTaskCount/Maximum": {
+      "2026-12-13T10:17:00+05:30": 1.0,
+      "2026-12-13T10:18:00+05:30": 1.0,
+      "2026-12-13T10:19:00+05:30": 1.0,
+      "2026-12-13T10:20:00+05:30": 1.0,
+      "2026-12-13T10:21:00+05:30": 1.0,
+      "2026-12-13T10:22:00+05:30": 1.0,
+      "2026-12-13T10:23:00+05:30": 1.0,
+      "2026-12-13T10:24:00+05:30": 1.0,
+      "2026-12-13T10:25:00+05:30": 1.0
+    },
+    "PixelFlow/dev/ImagesProcessed/Sum": {
+      "2026-12-13T10:17:00+05:30": 8.0,
+      "2026-12-13T10:18:00+05:30": 92.0
+    },
+    "PixelFlow/dev/ProcessingTimeMs/Average": {
+      "2026-12-13T10:17:00+05:30": 11.75,
+      "2026-12-13T10:18:00+05:30": 13.934782608695652
+    },
+    "PixelFlow/dev/ProcessingTimeMs/p95": {
+      "2026-12-13T10:17:00+05:30": 23.687007039431883,
+      "2026-12-13T10:18:00+05:30": 32.9825091508918
+    },
+    "PixelFlow/dev/ProcessingErrors/Sum": {
+      "2026-12-13T10:17:00+05:30": 2.0,
+      "2026-12-13T10:19:00+05:30": 2.0,
+      "2026-12-13T10:21:00+05:30": 2.0
+    }
+  },
+  "alarms": {
+    "pixelflow-dev-age": "OK",
+    "pixelflow-dev-backlog": "OK",
+    "pixelflow-dev-dlq": "ALARM",
+    "pixelflow-dev-errors": "ALARM",
+    "pixelflow-dev-idle": "OK"
+  },
+  "transitions": {
+    "pixelflow-dev-age": {
+      "2026-12-13T10:26:09.408000+05:30": "OK",
+      "2026-12-13T10:21:09.408000+05:30": "ALARM",
+      "2026-12-13T10:18:09.408000+05:30": "OK"
+    },
+    "pixelflow-dev-backlog": {
+      "2026-12-13T10:20:48.374000+05:30": "OK",
+      "2026-12-13T10:19:48.376000+05:30": "ALARM",
+      "2026-12-13T10:18:48.374000+05:30": "OK"
+    },
+    "pixelflow-dev-dlq": {
+      "2026-12-13T10:18:55.647000+05:30": "ALARM"
+    },
+    "pixelflow-dev-errors": {
+      "2026-12-13T10:18:17.101000+05:30": "ALARM"
+    },
+    "pixelflow-dev-idle": {
+      "2026-12-13T10:19:32.912000+05:30": "OK",
+      "2026-12-13T10:18:32.918000+05:30": "ALARM"
+    }
+  },
+  "queries": {
+    "workers": [
+      {
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "workerId": "bfbbba3ae31d",
+        "processed": "100",
+        "avgMs": "13.76",
+        "p95Ms": "32"
+      }
+    ],
+    "latency": [
+      {
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "avgMs": "13.76",
+        "p95Ms": "32",
+        "processed": "100"
+      }
+    ],
+    "throughput": [
+      {
+        "bin(1m)": "2026-12-13 04:48:00.000",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imagesPerMinute": "92"
+      },
+      {
+        "bin(1m)": "2026-12-13 04:47:00.000",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imagesPerMinute": "8"
+      }
+    ],
+    "activity": [
+      {
+        "bin(1m)": "2026-12-13 04:48:00.000",
+        "workerId": "bfbbba3ae31d",
+        "imagesPerMinute": "92"
+      },
+      {
+        "bin(1m)": "2026-12-13 04:47:00.000",
+        "workerId": "bfbbba3ae31d",
+        "imagesPerMinute": "8"
+      }
+    ],
+    "retries": [
+      {
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "c71380a079d236f78162f4c35572b0ffc510fe085934628f480f076f37e6e692",
+        "workerId": "bfbbba3ae31d",
+        "event": "record_failed",
+        "error": "INVALID_IMAGE",
+        "events": "3",
+        "lastAttempt": "3"
+      },
+      {
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "1d2bc37d27338a3ca64cbd140aa7e16ae626f5e9181ed0a744ebb65e4c78d1a5",
+        "workerId": "bfbbba3ae31d",
+        "event": "record_failed",
+        "error": "INVALID_IMAGE",
+        "events": "3",
+        "lastAttempt": "3"
+      }
+    ],
+    "failures": [
+      {
+        "@timestamp": "2026-12-13 04:51:59.450",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "c71380a079d236f78162f4c35572b0ffc510fe085934628f480f076f37e6e692",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "3",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      },
+      {
+        "@timestamp": "2026-12-13 04:51:58.493",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "1d2bc37d27338a3ca64cbd140aa7e16ae626f5e9181ed0a744ebb65e4c78d1a5",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "3",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      },
+      {
+        "@timestamp": "2026-12-13 04:49:59.448",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "c71380a079d236f78162f4c35572b0ffc510fe085934628f480f076f37e6e692",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "2",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      },
+      {
+        "@timestamp": "2026-12-13 04:49:58.511",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "1d2bc37d27338a3ca64cbd140aa7e16ae626f5e9181ed0a744ebb65e4c78d1a5",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "2",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      },
+      {
+        "@timestamp": "2026-12-13 04:47:59.494",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "c71380a079d236f78162f4c35572b0ffc510fe085934628f480f076f37e6e692",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "1",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      },
+      {
+        "@timestamp": "2026-12-13 04:47:58.792",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "imageId": "1d2bc37d27338a3ca64cbd140aa7e16ae626f5e9181ed0a744ebb65e4c78d1a5",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "1",
+        "stage": "process",
+        "error": "INVALID_IMAGE"
+      }
+    ],
+    "image": [
+      {
+        "@timestamp": "2026-12-13 04:47:59.494",
+        "event": "record_failed",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "1",
+        "error": "INVALID_IMAGE",
+        "messageId": "0581b484-b9b5-419d-897a-e463a425b42a"
+      },
+      {
+        "@timestamp": "2026-12-13 04:49:59.448",
+        "event": "record_failed",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "2",
+        "error": "INVALID_IMAGE",
+        "messageId": "0581b484-b9b5-419d-897a-e463a425b42a"
+      },
+      {
+        "@timestamp": "2026-12-13 04:51:59.450",
+        "event": "record_failed",
+        "batchId": "phase6-c5fd5ccadd05423e90e960da8d6fd48f",
+        "workerId": "bfbbba3ae31d",
+        "attempt": "3",
+        "error": "INVALID_IMAGE",
+        "messageId": "0581b484-b9b5-419d-897a-e463a425b42a"
+      }
+    ]
+  }
+}
