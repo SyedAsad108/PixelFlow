@@ -462,7 +462,7 @@ run "reject_different_workflow_commit" {
 run "release_scope" {
   variables {
     enable_worker_release = true
-    release_workflow_sha  = "27df081d2fc3d400553b205f763bbf9d3dfe3e5f"
+    release_workflow_sha  = "33361c77a68dbea4e344855c9d088ffb5662ca43"
   }
   assert {
     condition = (
@@ -482,7 +482,7 @@ run "release_scope" {
             "token.actions.githubusercontent.com:environment"         = "worker-production"
             "token.actions.githubusercontent.com:repository_id"       = "1494242301"
             "token.actions.githubusercontent.com:repository_owner_id" = "181968760"
-            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@27df081d2fc3d400553b205f763bbf9d3dfe3e5f"
+            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@33361c77a68dbea4e344855c9d088ffb5662ca43"
           } }
         }]
       ])
@@ -526,16 +526,24 @@ run "release_scope" {
 run "approved_rollback_and_candidate" {
   variables {
     enable_worker_release     = true
-    release_workflow_sha      = "27df081d2fc3d400553b205f763bbf9d3dfe3e5f"
+    release_workflow_sha      = "33361c77a68dbea4e344855c9d088ffb5662ca43"
     approved_worker_revisions = [901, 947]
   }
   assert {
     condition = alltrue([for stage, actions in {
       publish  = ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories"]
       register = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:RegisterTaskDefinition", "ecs:TagResource", "iam:PassRole"]
-      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents", "ecs:UpdateService"]
+      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents", "ecs:UpdateService", "iam:PassRole"]
     } : toset(flatten([for s in jsondecode(aws_iam_role_policy.release[stage].policy).Statement : s.Action if s.Effect == "Allow"])) == toset(actions)])
     error_message = "Approval must not change other grants or introduce IAM writes, role chaining or state access."
+  }
+  assert {
+    condition = [for s in jsondecode(aws_iam_role_policy.release["deploy"].policy).Statement : s if s.Action == "iam:PassRole"] == [{
+      Sid       = "PassApprovedWorkerRoles", Effect = "Allow", Action = "iam:PassRole"
+      Resource  = ["arn:aws:iam::123456789012:role/pixelflow-dev-worker-execution", "arn:aws:iam::123456789012:role/pixelflow-dev-worker-task"]
+      Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+    }]
+    error_message = "UpdateService can pass only the two existing worker roles to ECS tasks."
   }
   assert {
     condition = [for s in jsondecode(aws_iam_role_policy.release["deploy"].policy).Statement : s if s.Action == "ecs:UpdateService"] == [
@@ -606,7 +614,7 @@ run "reject_demo" {
   variables {
     environment           = "demo"
     enable_worker_release = true
-    release_workflow_sha  = "27df081d2fc3d400553b205f763bbf9d3dfe3e5f"
+    release_workflow_sha  = "33361c77a68dbea4e344855c9d088ffb5662ca43"
   }
   expect_failures = [var.enable_worker_release]
 }

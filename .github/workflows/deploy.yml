@@ -63,7 +63,7 @@ jobs:
       id-token: write
     secrets:
       WORKER_ACCOUNT_ID: ${{ secrets.WORKER_ACCOUNT_ID }}
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-publish.yml@27df081d2fc3d400553b205f763bbf9d3dfe3e5f
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-publish.yml@33361c77a68dbea4e344855c9d088ffb5662ca43
 
   register:
     needs: checks
@@ -74,7 +74,7 @@ jobs:
       id-token: write
     secrets:
       WORKER_ACCOUNT_ID: ${{ secrets.WORKER_ACCOUNT_ID }}
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-register.yml@27df081d2fc3d400553b205f763bbf9d3dfe3e5f
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-register.yml@33361c77a68dbea4e344855c9d088ffb5662ca43
 
   deploy:
     needs: checks
@@ -85,4 +85,4 @@ jobs:
       id-token: write
     secrets:
       WORKER_ACCOUNT_ID: ${{ secrets.WORKER_ACCOUNT_ID }}
-    uses: SyedAsad108/PixelFlow/.github/workflows/worker-deploy.yml@27df081d2fc3d400553b205f763bbf9d3dfe3e5f
+    uses: SyedAsad108/PixelFlow/.github/workflows/worker-deploy.yml@33361c77a68dbea4e344855c9d088ffb5662ca43
