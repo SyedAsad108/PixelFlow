@@ -1,0 +1,24 @@
+name: Worker deploy
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: worker-production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 1ca51e32dfc56a4b133c41014fe0bddbf4709afe
+          persist-credentials: false
+      - uses: ./.github/actions/worker-operation
+        with:
+          stage: deploy
+          account: ${{ secrets.WORKER_ACCOUNT_ID }}
