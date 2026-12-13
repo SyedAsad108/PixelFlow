@@ -7,7 +7,8 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { prepare, validate } from "./client";
-import { demo } from "./demo";
+import { client, live } from "./adapter";
+import { ApiError } from "./client";
 import {
   active,
   failed,
@@ -55,7 +56,11 @@ export function Upload({
       })),
     ];
     if (next.length > 100) {
-      warn("Choose up to 100 files per local batch.");
+      warn(
+        live
+          ? "Choose up to 100 files per batch."
+          : "Choose up to 100 files per local batch.",
+      );
       return;
     }
     warn("");
@@ -81,7 +86,7 @@ export function Upload({
         const prepared = [];
         for (const index of chunk)
           prepared.push(await prepare(files[index].file));
-        const tickets = await demo.transfer(
+        const tickets = await client.transfer(
           prepared,
           keys.current[offset],
           groupId,
@@ -101,10 +106,15 @@ export function Upload({
           ),
         );
         refresh();
+        if (live) window.setTimeout(refresh, 2400);
       }
-    } catch {
+    } catch (err) {
       warn(
-        "Transfer interrupted. Check browser storage and retry the same selection.",
+        live
+          ? err instanceof ApiError
+            ? err.message
+            : "Transfer interrupted. Check your connection and retry."
+          : "Transfer interrupted. Check browser storage and retry the same selection.",
       );
     } finally {
       setBusy(false);
@@ -148,7 +158,9 @@ export function Upload({
           </button>
         </div>
         <p className="muted mt-4">
-          Local demo · Files stay in this browser until you clear local uploads.
+          {live
+            ? "Private S3 upload · Maximum 16 million pixels per image"
+            : "Local demo · Files stay in this browser until you clear local uploads."}
         </p>
         {!admitted && (
           <p role="alert" className="notice amber">

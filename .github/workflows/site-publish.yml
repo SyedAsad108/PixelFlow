@@ -1,0 +1,99 @@
+name: Publish approved static site
+on:
+  workflow_call:
+    secrets:
+      WORKER_ACCOUNT_ID:
+        required: true
+
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - name: Build the live client without AWS access
+        working-directory: frontend
+        env:
+          VITE_POOL_CLIENT: 1gq0f430ho4nhho1prl4lnse9d
+          VITE_API_ORIGIN: https://y1hwd4ez7i.execute-api.ap-south-1.amazonaws.com
+        run: |
+          npm ci
+          npm run build -- --mode live
+          cp public/mark.svg dist/
+          cd dist
+          sha256sum -c ../../infra/submission/release.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: public-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: worker-production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: public-${{ github.run_id }}-${{ github.run_attempt }}
+          path: site
+      - name: Verify protected main, CI and the independently approved build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENABLED: ${{ vars.WORKER_RELEASE_ENABLED }}
+          HASH: 7c6d0d6cd07a1d05de376af4fbdeeb612f6a7df6c8f119979930125336d58b06
+        run: |
+          test "$GITHUB_REPOSITORY" = SyedAsad108/PixelFlow
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/site.yml@refs/heads/main"
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$ENABLED" = true
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')" = success
+          gh api "repos/$GITHUB_REPOSITORY/contents/infra/submission/release.sha256?ref=$GITHUB_SHA" --jq .content | base64 -d > release.sha256
+          echo "$HASH  release.sha256" | sha256sum --check
+          cd site
+          test -z "$(find . -type l -print -quit)"
+          sha256sum --check ../release.sha256
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.WORKER_ACCOUNT_ID }}:role/pixelflow-dev-site-publish
+          allowed-account-ids: ${{ secrets.WORKER_ACCOUNT_ID }}
+          aws-region: ap-south-1
+          role-session-name: site-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          unset-current-credentials: true
+      - name: Upload verified assets before index and verify the HTTPS response bytes
+        run: |
+          bucket=pixelflow-dev-web-ae8b2ae7e6ad
+          while read -r sha key; do
+            cache=no-cache
+            case "$key" in
+              index.html) type='text/html; charset=utf-8'; cache=no-store ;;
+              mark.svg) type=image/svg+xml ;;
+              assets/*.woff2) type=font/woff2; cache='public, max-age=31536000, immutable' ;;
+              assets/*.js) type=text/javascript; cache='public, max-age=31536000, immutable' ;;
+              assets/*.css) type=text/css; cache='public, max-age=31536000, immutable' ;;
+              *) exit 1 ;;
+            esac
+            aws s3api put-object --bucket "$bucket" --key "$key" --body "site/$key" --content-type "$type" --cache-control "$cache" --server-side-encryption AES256 >/dev/null
+            curl -fsS "https://$bucket.s3.ap-south-1.amazonaws.com/$key" -o "$RUNNER_TEMP/result"
+            echo "$sha  $RUNNER_TEMP/result" | sha256sum --check
+          done < <(awk '$2!="index.html"{print} $2=="index.html"{entry=$0} END{print entry}' release.sha256)
+          echo "Verified https://$bucket.s3.ap-south-1.amazonaws.com/index.html at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -3,8 +3,8 @@ variable "site_origin" {
   type    = string
   default = ""
   validation {
-    condition     = var.site_origin == "" || can(regex("^https://[a-z0-9]+[.]cloudfront[.]net$", var.site_origin))
-    error_message = "Only a single HTTPS CloudFront origin without a trailing slash is permitted."
+    condition     = var.site_origin == "" || can(regex("^https://[a-z0-9]+[.]cloudfront[.]net$", var.site_origin)) || var.site_origin == "https://pixelflow-dev-web-ae8b2ae7e6ad.s3.ap-south-1.amazonaws.com"
+    error_message = "Use the exact HTTPS submission origin or a single HTTPS CloudFront origin."
   }
 }
 variable "cursor_key" {
@@ -19,6 +19,7 @@ variable "cursor_key" {
 }
 locals {
   api_enabled = var.site_origin != ""
+  login_url   = endswith(var.site_origin, ".amazonaws.com") ? "${var.site_origin}/index.html" : "${var.site_origin}/"
   api         = local.api_enabled ? toset(["api"]) : toset([])
   api_zip     = "${path.module}/../artifacts/api.zip"
   api_name    = "${local.prefix}-api"
@@ -82,8 +83,8 @@ resource "aws_cognito_user_pool_client" "browser" {
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "pixelflow/images", "pixelflow/metrics"]
   supported_identity_providers         = ["COGNITO"]
-  callback_urls                        = ["${var.site_origin}/"]
-  logout_urls                          = ["${var.site_origin}/"]
+  callback_urls                        = [local.login_url]
+  logout_urls                          = [local.login_url]
   prevent_user_existence_errors        = "ENABLED"
   access_token_validity                = 15
   id_token_validity                    = 15

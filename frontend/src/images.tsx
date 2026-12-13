@@ -9,7 +9,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { demo } from "./demo";
+import { client, live } from "./adapter";
 import {
   active,
   dimensions,
@@ -64,7 +64,7 @@ function usePreview(job: ImageJob, original: boolean) {
     if (!original && job.status !== "COMPLETED") return;
     let disposed = false,
       url = "";
-    demo
+    client
       .media(job, original)
       .then((blob) => {
         if (!disposed) {
@@ -149,7 +149,11 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
       <div className="flex gap-2 items-center">
         <Badge job={job} />
         <span className="muted">
-          {job.worker === "browser-local" ? "Browser processing" : "Local demo"}
+          {live
+            ? "ECS Fargate"
+            : job.worker === "browser-local"
+              ? "Browser processing"
+              : "Local demo"}
         </span>
       </div>
       {failed(job) ? (
@@ -158,10 +162,12 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
         </p>
       ) : (
         <div className="previews">
-          <figure>
-            <Preview job={job} original />
-            <figcaption>Original</figcaption>
-          </figure>
+          {!live && (
+            <figure>
+              <Preview job={job} original />
+              <figcaption>Original</figcaption>
+            </figure>
+          )}
           <figure>
             <Preview job={job} />
             <figcaption>JPEG thumbnail</figcaption>

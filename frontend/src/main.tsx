@@ -23,8 +23,16 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { collect } from "./client";
-import { demo, removeLocal, resume } from "./demo";
+import { ApiError, collect } from "./client";
+import {
+  authenticate,
+  client,
+  live,
+  removeLocal,
+  resume,
+  signIn,
+  signOut,
+} from "./adapter";
 import { active, failed, type ImageJob, type Metrics } from "./types";
 import { Graph, Monitoring, Pipeline, Spark } from "./charts";
 import { Batches, Detail, Dialog, Gallery, Recent } from "./images";
@@ -35,7 +43,9 @@ const pages = [
     id: "overview",
     name: "Overview",
     icon: LayoutDashboard,
-    sub: "Local image totals and simulated pipeline activity.",
+    sub: live
+      ? "Your images and current AWS pipeline activity."
+      : "Local image totals and simulated pipeline activity.",
   },
   {
     id: "upload",
@@ -47,7 +57,7 @@ const pages = [
     id: "gallery",
     name: "Gallery",
     icon: Images,
-    sub: "Browse originals, inspect metadata and download thumbnails.",
+    sub: "Inspect image metadata and download thumbnails.",
   },
   {
     id: "monitoring",
@@ -129,7 +139,7 @@ function Overview({
             </div>
             <div>
               <strong>{c.value}</strong>
-              <Spark values={c.trend} />
+              {!live && <Spark values={c.trend} />}
             </div>
           </a>
         ))}
@@ -144,7 +154,9 @@ function Overview({
         </div>
       ) : (
         <p className="notice">
-          Simulated access denied. Pipeline metrics require an operator account.
+          {live
+            ? "Pipeline metrics are unavailable for this session."
+            : "Simulated access denied. Pipeline metrics require an operator account."}
         </p>
       )}
       <Recent jobs={jobs} open={open} />
@@ -153,6 +165,8 @@ function Overview({
   );
 }
 function App() {
+  const [loaded, setLoaded] = useState(false);
+  const lastMetrics = useRef<{ at: number; data?: Metrics }>({ at: 0 });
   const [hash, route] = useState(location.hash),
     [menu, toggle] = useState(false),
     [fold, collapse] = useState(false);
@@ -179,12 +193,20 @@ function App() {
       if (manual) setLoading(true);
       try {
         const [rows, m, h] = await Promise.all([
-          collect(demo),
-          demo.metrics(),
-          demo.health(),
+          collect(client),
+          live && !manual && Date.now() - lastMetrics.current.at < 60000
+            ? lastMetrics.current.data
+            : client
+                .metrics()
+                .then((data) => {
+                  lastMetrics.current = { at: Date.now(), data };
+                  return data;
+                })
+                .catch(() => undefined),
+          client.health(),
         ]);
         if (current !== version.current) return;
-        if (feed === "delayed") {
+        if (!live && m && feed === "delayed") {
           for (const series of Object.values(m.series)) {
             series.state = "stale";
             series.points = series.points.map((p) => ({
@@ -194,15 +216,23 @@ function App() {
           }
         }
         setJobs(rows);
+        setLoaded(true);
         setMetrics(m);
         allow(h.admission === "open");
         warn("");
-        if (rows.some(active))
+        if (!live && rows.some(active))
           void resume(load).catch(() =>
             warn("Processing stopped. Check local storage and refresh."),
           );
-      } catch {
-        warn("Could not read local data. Enable browser storage and refresh.");
+      } catch (err) {
+        if (live) allow(false);
+        warn(
+          live
+            ? err instanceof ApiError
+              ? err.message
+              : "Could not load your images. Check your connection and refresh."
+            : "Could not read local data. Enable browser storage and refresh.",
+        );
       } finally {
         if (manual) setTimeout(() => setLoading(false), 500);
       }
@@ -228,7 +258,7 @@ function App() {
     function visible() {
       if (!document.hidden) void refresh();
     }
-    const timer = setInterval(visible, busy ? 650 : 60000);
+    const timer = setInterval(visible, busy ? (live ? 3000 : 650) : 60000);
     document.addEventListener("visibilitychange", visible);
     return () => {
       clearInterval(timer);
@@ -269,22 +299,39 @@ function App() {
         ))}
       </nav>
       <div className="bottom">
-        <div className="localinfo">
-          <HardDrive />
-          <div>
-            <strong>Local storage</strong>
-            <small>Saved in this browser</small>
-          </div>
-        </div>
-        <button
-          onClick={() => {
-            toggle(false);
-            showSettings(true);
-          }}
-        >
-          <Settings2 />
-          Demo settings
-        </button>
+        {live ? (
+          <>
+            <div className="localinfo">
+              <Database />
+              <div>
+                <strong>AWS Mumbai</strong>
+                <small>
+                  {admission ? "Accepting uploads" : "Uploads paused"}
+                </small>
+              </div>
+            </div>
+            <button onClick={signOut}>Sign out</button>
+          </>
+        ) : (
+          <>
+            <div className="localinfo">
+              <HardDrive />
+              <div>
+                <strong>Local storage</strong>
+                <small>Saved in this browser</small>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                toggle(false);
+                showSettings(true);
+              }}
+            >
+              <Settings2 />
+              Demo settings
+            </button>
+          </>
+        )}
       </div>
     </>
   );
@@ -333,10 +380,16 @@ function App() {
             <ChevronRight size={15} />
           </span>
           <b>{page.name}</b>
-          <button className="demo-tag" onClick={() => showSettings(true)}>
-            <FlaskConical size={14} />
-            Local demo
-          </button>
+          {live ? (
+            <button className="demo-tag" onClick={signOut}>
+              Sign out
+            </button>
+          ) : (
+            <button className="demo-tag" onClick={() => showSettings(true)}>
+              <FlaskConical size={14} />
+              Local demo
+            </button>
+          )}
           <button
             className="icon"
             title="Refresh"
@@ -365,8 +418,8 @@ function App() {
               {error}
             </p>
           )}
-          {!metrics && !error && <p role="status">Opening your workspace…</p>}
-          {metrics && (
+          {!loaded && !error && <p role="status">Opening your workspace…</p>}
+          {loaded && (
             <>
               {page.id === "overview" && (
                 <Overview
@@ -393,10 +446,11 @@ function App() {
                 />
               )}
               {page.id === "monitoring" &&
-                (feed === "denied" ? (
+                (!metrics || feed === "denied" ? (
                   <p role="alert" className="notice red">
-                    Simulated access denied. An operator account is required to
-                    view monitoring.
+                    {live
+                      ? "Monitoring requires an operator account and available metrics."
+                      : "Simulated access denied. An operator account is required to view monitoring."}
                   </p>
                 ) : (
                   <Monitoring metrics={metrics} />
@@ -413,7 +467,7 @@ function App() {
           close={() => choose("")}
         />
       )}
-      {settings && (
+      {!live && settings && (
         <Dialog title="Demo settings" close={close}>
           <p className="explain">
             <Database />
@@ -472,4 +526,44 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function Session() {
+  const [phase, set] = useState<"checking" | "login" | "error" | "ready">(
+    "checking",
+  );
+  useEffect(() => {
+    void authenticate()
+      .then((ok) => set(ok ? "ready" : "login"))
+      .catch(() => set("error"));
+  }, []);
+  if (phase === "ready") return <App />;
+  return (
+    <div className="min-h-screen grid place-items-center p-6">
+      <section className="card p-10 max-w-md">
+        <div className="flex items-center gap-3 text-2xl font-bold mb-8">
+          <img width={44} src="/mark.svg" alt="" />
+          PixelFlow
+        </div>
+        <h1>Your image workspace</h1>
+        <p className="muted my-4">
+          Upload images, follow each job and download JPEG thumbnails from AWS.
+        </p>
+        {phase === "error" && (
+          <p role="alert" className="notice red">
+            Sign-in was interrupted. Please try again.
+          </p>
+        )}
+        <button
+          className="primary w-full mt-4"
+          disabled={phase === "checking"}
+          onClick={() => void signIn().catch(() => set("error"))}
+        >
+          {phase === "checking" ? "Checking sign-in…" : "Sign in with Cognito"}
+        </button>
+        <p className="muted mt-5">Private workspace · Mumbai</p>
+      </section>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  live ? <Session /> : <App />,
+);
