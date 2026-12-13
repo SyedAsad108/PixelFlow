@@ -185,6 +185,17 @@ test("simulated chart keyboard navigation, time range and read-only benchmark", 
 }) => {
   await visit(page, "monitoring");
   await expect(page.getByText(/Simulated metrics/)).toBeVisible();
+  await expect(page.getByText("SQS Queue Depth")).toBeVisible();
+  await expect(page.getByText("ECS Fargate Workers")).toBeVisible();
+  await expect(page.getByText("3 / 3", { exact: true })).toBeVisible();
+  await expect(page.getByText("1–5").first()).toBeVisible();
+  await expect(page.getByText("Setting desired count to 5.")).toBeVisible();
+  await expect(
+    page.getByRole("slider", { name: "Live queue and worker samples" }),
+  ).toBeVisible();
+  await page.getByLabel("Auto-refresh interval").selectOption("10");
+  await page.getByRole("button", { name: "Refresh now" }).click();
+  await expect(page.getByText(/Last updated:/)).toBeVisible();
   const chart = page.getByRole("slider", { name: "Queue depth samples" });
   await page.getByLabel("Queue depth period").selectOption("5");
   await chart.focus();

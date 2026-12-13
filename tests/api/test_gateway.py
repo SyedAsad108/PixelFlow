@@ -67,9 +67,46 @@ def test_operator_metrics_current_stale_missing_partial(app, monkeypatch):
     monitor.sqs = app.session.client("sqs")
     monitor.cw = app.session.client("cloudwatch")
     monitor.ecs = app.session.client("ecs")
-    with Stubber(monitor.sqs) as sqs, Stubber(monitor.cw) as cw, Stubber(monitor.ecs) as ecs:
+    monitor.scaling = app.session.client("application-autoscaling")
+    with Stubber(monitor.sqs) as sqs, Stubber(monitor.cw) as cw, Stubber(monitor.ecs) as ecs, Stubber(
+        monitor.scaling
+    ) as scaling:
         ecs.add_response("describe_services", {"services": [
             {"runningCount": 2, "desiredCount": 3, "pendingCount": 1}]})
+        scaling.add_response(
+            "describe_scalable_targets",
+            {
+                "ScalableTargets": [
+                    {
+                        "ServiceNamespace": "ecs",
+                        "ResourceId": "service/cluster/service",
+                        "ScalableDimension": "ecs:service:DesiredCount",
+                        "MinCapacity": 1,
+                        "MaxCapacity": 5,
+                        "RoleARN": "arn:aws:iam::123456789012:role/aws-service-role/ecs.application-autoscaling.amazonaws.com/AWSServiceRoleForApplicationAutoScaling_ECSService",
+                        "CreationTime": datetime.fromtimestamp(app.now.value - 3600, UTC),
+                    }
+                ]
+            },
+        )
+        scaling.add_response(
+            "describe_scaling_activities",
+            {
+                "ScalingActivities": [
+                    {
+                        "ServiceNamespace": "ecs",
+                        "ResourceId": "service/cluster/service",
+                        "ScalableDimension": "ecs:service:DesiredCount",
+                        "ActivityId": "act-001",
+                        "Description": "Setting desired count to 3.",
+                        "Cause": "monitor alarm pixelflow-dev-backlog in state ALARM",
+                        "StartTime": datetime.fromtimestamp(app.now.value - 90, UTC),
+                        "EndTime": datetime.fromtimestamp(app.now.value - 60, UTC),
+                        "StatusCode": "Successful",
+                    }
+                ]
+            },
+        )
         sqs.add_response("get_queue_attributes", {"Attributes": {
             "ApproximateNumberOfMessages": "48", "ApproximateNumberOfMessagesNotVisible": "2"}})
         sqs.add_response("get_queue_attributes", {"Attributes": {"ApproximateNumberOfMessages": "13"}})
@@ -92,14 +129,15 @@ def test_operator_metrics_current_stale_missing_partial(app, monkeypatch):
         assert response["statusCode"] == 200
         body = json.loads(response["body"])
         assert body["waiting"] == 48 and body["dlqVisible"] == 13 and body["inFlight"] == 2
-        assert body["capacity"] == {"running": 2, "desired": 3, "pending": 1}
+        assert body["capacity"] == {"running": 2, "desired": 3, "pending": 1, "min": 1, "max": 5}
+        assert len(body["scalingEvents"]) == 1 and body["scalingEvents"][0]["statusCode"] == "Successful"
         series = body["series"]
         assert series["imagesPerMinute"] == {"state": "missing", "points": []}
         assert series["cpuPercent"]["state"] == "current"
         assert series["memoryPercent"]["state"] == "stale"
         assert series["processingP95Ms"]["state"] == "partial"
         assert series["runningTasks"]["points"][0]["value"] == 2
-        for stub in (sqs, cw, ecs):
+        for stub in (sqs, cw, ecs, scaling):
             stub.assert_no_pending_responses()
 
 

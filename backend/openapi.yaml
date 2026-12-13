@@ -339,17 +339,35 @@ components:
     Metrics:
       type: object
       additionalProperties: false
-      required: [observedAt, capacity, waiting, inFlight, dlqVisible, series]
+      required: [observedAt, capacity, waiting, inFlight, dlqVisible, scalingEvents, series]
       properties:
         observedAt: { $ref: '#/components/schemas/Instant' }
         capacity:
           type: object
           required: [desired, pending, running]
-          maxProperties: 3
-          additionalProperties: { $ref: '#/components/schemas/Count' }
+          additionalProperties: false
+          properties:
+            min: { $ref: '#/components/schemas/Count' }
+            max: { $ref: '#/components/schemas/Count' }
+            desired: { $ref: '#/components/schemas/Count' }
+            pending: { $ref: '#/components/schemas/Count' }
+            running: { $ref: '#/components/schemas/Count' }
         waiting: { $ref: '#/components/schemas/Count' }
         inFlight: { $ref: '#/components/schemas/Count' }
         dlqVisible: { $ref: '#/components/schemas/Count' }
+        scalingEvents:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, startedAt, statusCode, description, cause]
+            properties:
+              id: { type: string }
+              startedAt: { $ref: '#/components/schemas/Instant' }
+              endedAt: { $ref: '#/components/schemas/Instant' }
+              statusCode: { type: string }
+              description: { type: string }
+              cause: { type: string }
         series:
           type: object
           required: [cpuPercent, memoryPercent, desiredTasks, runningTasks, visible, oldestSeconds, imagesPerMinute, failedAttempts, processingP95Ms]

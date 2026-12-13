@@ -139,7 +139,7 @@ resource "aws_iam_role_policy" "api" {
     { Effect = "Allow", Action = "dynamodb:Query", Resource = [for index in ["batchId-index", "owner-created-index"] : "${aws_dynamodb_table.jobs.arn}/index/${index}"] },
     { Effect = "Allow", Action = "sqs:GetQueueAttributes", Resource = [aws_sqs_queue.jobs.arn, aws_sqs_queue.failed.arn] },
     { Effect = "Allow", Action = "ecs:DescribeServices", Resource = aws_ecs_service.worker.id },
-    { Effect = "Allow", Action = "cloudwatch:GetMetricData", Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } } }
+    { Effect = "Allow", Action = ["cloudwatch:GetMetricData", "application-autoscaling:DescribeScalableTargets", "application-autoscaling:DescribeScalingActivities"], Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } } }
   ] })
 }
 resource "aws_lambda_function" "api" {

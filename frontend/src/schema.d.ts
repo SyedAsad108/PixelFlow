@@ -263,11 +263,23 @@ export interface components {
         Metrics: {
             observedAt: components["schemas"]["Instant"];
             capacity: {
-                [key: string]: components["schemas"]["Count"];
+                min?: components["schemas"]["Count"];
+                max?: components["schemas"]["Count"];
+                desired: components["schemas"]["Count"];
+                pending: components["schemas"]["Count"];
+                running: components["schemas"]["Count"];
             };
             waiting: components["schemas"]["Count"];
             inFlight: components["schemas"]["Count"];
             dlqVisible: components["schemas"]["Count"];
+            scalingEvents: {
+                id: string;
+                startedAt: components["schemas"]["Instant"];
+                endedAt?: components["schemas"]["Instant"];
+                statusCode: string;
+                description: string;
+                cause: string;
+            }[];
             series: {
                 [key: string]: {
                     /** @enum {string} */

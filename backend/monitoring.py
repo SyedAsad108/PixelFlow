@@ -6,8 +6,8 @@ from .contracts import iso, require
 
 
 class Monitoring:
-    def __init__(self, sqs, ecs, cloudwatch, queue, dlq, cluster, service, environment):
-        self.sqs, self.ecs, self.cw = sqs, ecs, cloudwatch
+    def __init__(self, sqs, ecs, cloudwatch, queue, dlq, cluster, service, environment, scaling=None):
+        self.sqs, self.ecs, self.cw, self.scaling = sqs, ecs, cloudwatch, scaling
         self.queue, self.dlq = queue, dlq
         self.cluster, self.service, self.environment = cluster, service, environment
 
@@ -21,8 +21,42 @@ class Monitoring:
             "pending": service["pendingCount"],
         }
 
+    def autoscaling(self):
+        if self.scaling is None:
+            return {}, []
+        resource_id = f"service/{self.cluster}/{self.service}"
+        targets = self.scaling.describe_scalable_targets(
+            ServiceNamespace="ecs",
+            ResourceIds=[resource_id],
+            ScalableDimension="ecs:service:DesiredCount",
+        ).get("ScalableTargets", [])
+        bounds = {}
+        if targets:
+            bounds = {"min": targets[0]["MinCapacity"], "max": targets[0]["MaxCapacity"]}
+        activities = self.scaling.describe_scaling_activities(
+            ServiceNamespace="ecs",
+            ResourceId=resource_id,
+            ScalableDimension="ecs:service:DesiredCount",
+            MaxResults=15,
+        ).get("ScalingActivities", [])
+        events = []
+        for item in activities:
+            entry = {
+                "id": item["ActivityId"],
+                "startedAt": iso(item["StartTime"].timestamp()),
+                "statusCode": item["StatusCode"],
+                "description": item["Description"],
+                "cause": item.get("Cause", ""),
+            }
+            if item.get("EndTime") is not None:
+                entry["endedAt"] = iso(item["EndTime"].timestamp())
+            events.append(entry)
+        return bounds, events
+
     def snapshot(self, now):
         capacity = self.capacity()
+        bounds, scaling_events = self.autoscaling()
+        capacity.update(bounds)
         visible = "ApproximateNumberOfMessages"
         busy = "ApproximateNumberOfMessagesNotVisible"
         main = self.sqs.get_queue_attributes(QueueUrl=self.queue, AttributeNames=[visible, busy])[
@@ -77,5 +111,6 @@ class Monitoring:
             "waiting": int(main[visible]),
             "inFlight": int(main[busy]),
             "dlqVisible": int(dead[visible]),
+            "scalingEvents": scaling_events,
             "series": series,
         }

@@ -397,6 +397,38 @@ run "api_opt_in" {
   }
 }
 
+run "api_monitoring_iam" {
+  variables {
+    site_origin = "https://example.cloudfront.net"
+    cursor_key  = "mock-only-key-for-terraform-test-0000"
+  }
+  override_resource {
+    target = aws_cognito_user_pool.users["api"]
+    values = {
+      id = "ap-south-1_mockpool01"
+    }
+  }
+  override_resource {
+    target = aws_iam_role.api["api"]
+    values = {
+      arn = "arn:aws:iam::123456789012:role/pixelflow-dev-api"
+    }
+  }
+  override_resource {
+    target = aws_apigatewayv2_api.images["api"]
+    values = {
+      execution_arn = "arn:aws:execute-api:ap-south-1:123456789012:mockapi"
+    }
+  }
+  assert {
+    condition = (
+      contains(flatten([for s in jsondecode(aws_iam_role_policy.api["api"].policy).Statement : try(tolist(s.Action), [s.Action])]), "application-autoscaling:DescribeScalableTargets") &&
+      contains(flatten([for s in jsondecode(aws_iam_role_policy.api["api"].policy).Statement : try(tolist(s.Action), [s.Action])]), "application-autoscaling:DescribeScalingActivities")
+    )
+    error_message = "Operator monitoring API role must permit read-only Application Auto Scaling describe calls."
+  }
+}
+
 run "api_quota_enforced" {
   command = plan
   variables {

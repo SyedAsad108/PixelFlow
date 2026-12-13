@@ -35,7 +35,13 @@ import {
   signIn,
   signOut,
 } from "./adapter";
-import { active, failed, type ImageJob, type Metrics } from "./types";
+import {
+  active,
+  failed,
+  type ImageJob,
+  type LiveSample,
+  type Metrics,
+} from "./types";
 import { Graph, Monitoring, Pipeline, Spark } from "./charts";
 import { Batches, Detail, Dialog, Gallery, Recent } from "./images";
 import { Upload } from "./upload";
@@ -178,7 +184,12 @@ function App() {
     [paused, pause] = useState(false);
   const [id, choose] = useState(""),
     [jobs, setJobs] = useState<ImageJob[]>([]),
-    [metrics, setMetrics] = useState<Metrics>();
+    [metrics, setMetrics] = useState<Metrics>(),
+    [liveHistory, setLiveHistory] = useState<LiveSample[]>([]),
+    [metricsError, setMetricsError] = useState(""),
+    [metricsUpdatedAt, setMetricsUpdatedAt] = useState(""),
+    [pollSeconds, setPollSeconds] = useState(5),
+    [metricsBusy, setMetricsBusy] = useState(false);
   const [error, warn] = useState(""),
     [admission, allow] = useState(false),
     [loading, setLoading] = useState(false);
@@ -189,22 +200,38 @@ function App() {
   const errors = jobs.filter(failed).length;
   const open = (j: ImageJob) => choose(j.imageId);
   const version = useRef(0);
+  const monitoringActive = page.id === "monitoring";
   const refresh = useCallback(
     async function load(manual = false) {
       const current = ++version.current;
       if (manual) setLoading(true);
+      if (monitoringActive) setMetricsBusy(true);
+      let nextMetricsError = "";
       try {
+        const fetchMetrics =
+          !live ||
+          manual ||
+          monitoringActive ||
+          Date.now() - lastMetrics.current.at >= 60000;
         const [rows, m, h] = await Promise.all([
           collect(client),
-          live && !manual && Date.now() - lastMetrics.current.at < 60000
-            ? lastMetrics.current.data
-            : client
+          fetchMetrics
+            ? client
                 .metrics()
                 .then((data) => {
                   lastMetrics.current = { at: Date.now(), data };
                   return data;
                 })
-                .catch(() => undefined),
+                .catch((err) => {
+                  nextMetricsError =
+                    err instanceof ApiError && err.status === 403
+                      ? "Monitoring requires an operator account."
+                      : err instanceof ApiError
+                        ? err.message
+                        : "Could not refresh AWS telemetry.";
+                  return lastMetrics.current.data;
+                })
+            : Promise.resolve(lastMetrics.current.data),
           client.health(),
         ]);
         if (current !== version.current) return;
@@ -219,7 +246,26 @@ function App() {
         }
         setJobs(rows);
         setLoaded(true);
-        setMetrics(m);
+        if (m) {
+          setMetrics(m);
+          if (!nextMetricsError) {
+            setMetricsUpdatedAt(m.observedAt);
+            setLiveHistory((prev) => {
+              const last = prev.at(-1);
+              if (last && last.at === m.observedAt) return prev;
+              const next: LiveSample = {
+                at: m.observedAt,
+                waiting: m.waiting,
+                inFlight: m.inFlight,
+                running: m.capacity.running,
+                desired: m.capacity.desired,
+                pending: m.capacity.pending,
+              };
+              return [...prev.slice(-119), next];
+            });
+          }
+        }
+        setMetricsError(nextMetricsError);
         allow(h.admission === "open");
         warn("");
         if (!live && rows.some(active))
@@ -236,10 +282,11 @@ function App() {
             : "Could not read local data. Enable browser storage and refresh.",
         );
       } finally {
+        setMetricsBusy(false);
         if (manual) setTimeout(() => setLoading(false), 500);
       }
     },
-    [feed],
+    [feed, monitoringActive],
   );
   useEffect(() => {
     function navigate() {
@@ -263,13 +310,24 @@ function App() {
         void refresh();
       }
     }
-    const timer = setInterval(visible, busy ? (live ? 3000 : 650) : 60000);
+    const intervalMs =
+      monitoringActive && pollSeconds > 0
+        ? pollSeconds * 1000
+        : busy
+          ? live
+            ? 3000
+            : 650
+          : 60000;
+    const timer =
+      monitoringActive && pollSeconds === 0
+        ? undefined
+        : setInterval(visible, intervalMs);
     document.addEventListener("visibilitychange", visible);
     return () => {
-      clearInterval(timer);
+      if (timer !== undefined) clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [refresh, busy]);
+  }, [refresh, busy, monitoringActive, pollSeconds]);
   const sidebar = (
     <>
       <div className="brand">
@@ -454,11 +512,24 @@ function App() {
                 (!metrics || feed === "denied" ? (
                   <p role="alert" className="notice red">
                     {live
-                      ? "Monitoring requires an operator account and available metrics."
+                      ? metricsError ||
+                        "Monitoring requires an operator account and available metrics."
                       : "Simulated access denied. An operator account is required to view monitoring."}
                   </p>
                 ) : (
-                  <Monitoring metrics={metrics} />
+                  <Monitoring
+                    metrics={metrics}
+                    jobs={jobs}
+                    liveHistory={liveHistory}
+                    admitted={admission && !paused}
+                    lastUpdated={metricsUpdatedAt || metrics.observedAt}
+                    pollSeconds={pollSeconds}
+                    onPollChange={setPollSeconds}
+                    onRefreshNow={() => void refresh(true)}
+                    refreshing={loading || metricsBusy}
+                    apiError={metricsError}
+                    isLive={live}
+                  />
                 ))}
               {page.id === "benchmarks" && <Benchmarks />}
             </>

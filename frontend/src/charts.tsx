@@ -1,15 +1,31 @@
 import { useId, useState } from "react";
 import {
+  Activity,
+  ArrowDownRight,
+  ArrowRight,
   ArrowUpRight,
-  Boxes,
   Clock3,
+  Cpu,
+  Database,
+  HardDrive,
+  Image as ImageIcon,
   Layers3,
   ListChecks,
+  RefreshCw,
   Server,
   TriangleAlert,
   Workflow,
 } from "lucide-react";
-import { time, type Metrics, type Series } from "./types";
+import {
+  active,
+  failed,
+  stamp,
+  time,
+  type ImageJob,
+  type LiveSample,
+  type Metrics,
+  type Series,
+} from "./types";
 
 function curve(values: number[], max: number, width: number, height: number) {
   const step = width / Math.max(1, values.length - 1);
@@ -296,68 +312,666 @@ export function Pipeline({ metrics: m }: { metrics: Metrics }) {
   );
 }
 
-export function Monitoring({ metrics: m }: { metrics: Metrics }) {
-  const s = m.series;
+function latestValue(series: Series): number | undefined {
+  return series.points.at(-1)?.value;
+}
+
+function exactTime(at?: string) {
+  return at
+    ? new Date(at).toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    : "—";
+}
+
+function scalingKind(cause: string, description: string) {
+  const text = (description + " " + cause).toLowerCase();
+  if (
+    text.includes("idle") ||
+    text.includes("scale in") ||
+    text.includes("scale-in") ||
+    text.includes("below")
+  ) {
+    return "in";
+  }
+  return "out";
+}
+
+function PipelineFlow({
+  metrics: m,
+  admitted,
+  uploaded,
+  processing,
+  completed,
+  failedCount,
+  cpu,
+  memory,
+  oldest,
+}: {
+  metrics: Metrics;
+  admitted: boolean;
+  uploaded: number;
+  processing: number;
+  completed: number;
+  failedCount: number;
+  cpu?: number;
+  memory?: number;
+  oldest?: number;
+}) {
+  const queueBusy = m.waiting > 0 || m.inFlight > 0 || processing > 0;
+  const ecsBusy =
+    m.capacity.running > 0 &&
+    (queueBusy || m.capacity.pending > 0 || m.capacity.desired > 1);
+  const scalingOut = m.capacity.pending > 0 || m.capacity.desired > m.capacity.running;
+  const bounds =
+    m.capacity.min !== undefined && m.capacity.max !== undefined
+      ? `${m.capacity.min}–${m.capacity.max}`
+      : "1–5";
+  const stages = [
+    {
+      id: "s3-in",
+      name: "S3 Originals",
+      icon: HardDrive,
+      tone: admitted ? "sky" : "amber",
+      active: queueBusy || uploaded > 0,
+      primary: `${uploaded} uploaded`,
+      detail: admitted ? "Event trigger active" : "Uploads paused",
+    },
+    {
+      id: "sqs",
+      name: "SQS Queue",
+      icon: Layers3,
+      tone: m.dlqVisible > 0 ? "rose" : m.waiting > 0 ? "amber" : "sky",
+      active: queueBusy,
+      primary: `${m.waiting} visible · ${m.inFlight} in flight`,
+      detail: `DLQ ${m.dlqVisible} · Oldest ${oldest !== undefined ? Math.round(oldest) + "s" : "—"}`,
+    },
+    {
+      id: "ecs",
+      name: "ECS Fargate",
+      icon: Server,
+      tone: scalingOut ? "amber" : m.capacity.running > 0 ? "emerald" : "rose",
+      active: ecsBusy || scalingOut,
+      primary: `${m.capacity.running} / ${m.capacity.desired} tasks`,
+      detail: `${m.capacity.pending ? `${m.capacity.pending} pending · ` : ""}Bounds ${bounds} · CPU ${cpu !== undefined ? cpu.toFixed(1) + "%" : "—"} · Mem ${memory !== undefined ? memory.toFixed(1) + "%" : "—"}`,
+    },
+    {
+      id: "s3-out",
+      name: "S3 Thumbnails",
+      icon: ImageIcon,
+      tone: "emerald",
+      active: m.inFlight > 0 || completed > 0,
+      primary: `${completed} thumbnails`,
+      detail: "300px JPEG output",
+    },
+    {
+      id: "ddb",
+      name: "DynamoDB",
+      icon: Database,
+      tone: failedCount > 0 ? "amber" : "violet",
+      active: processing > 0 || completed > 0,
+      primary: `${processing} active · ${completed} done`,
+      detail: `${failedCount} failed records`,
+    },
+  ];
+
   return (
-    <>
-      <div className="notice">
-        {import.meta.env.MODE === "live" ? "AWS metrics" : "Simulated metrics"}{" "}
-        · Sample window ending {time(m.observedAt)} local time.
-        {import.meta.env.MODE !== "live" && " No AWS connection."}
+    <section
+      className="card pad flow-card"
+      aria-label="Live AWS pipeline architecture"
+    >
+      <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+        <div>
+          <h2>Pipeline flow</h2>
+          <p className="muted">
+            End-to-end event pipeline from encrypted upload to DynamoDB status
+          </p>
+        </div>
+        <span className={"dash-pill " + (queueBusy ? "live" : "idle")}>
+          <i aria-hidden="true" />
+          {scalingOut
+            ? "Scaling ECS tasks"
+            : queueBusy
+              ? "Processing queue active"
+              : "Workers idle · ready"}
+        </span>
       </div>
+      <div className="flow-strip">
+        {stages.map((stage, idx) => (
+          <div className="flow-step" key={stage.id}>
+            <div
+              className={
+                "flow-node " +
+                stage.tone +
+                (stage.active ? " is-active" : "")
+              }
+            >
+              <div className="flow-node-head">
+                <span className="flow-icon">
+                  <stage.icon size={17} />
+                </span>
+                <strong>{stage.name}</strong>
+              </div>
+              <div className="flow-metric">{stage.primary}</div>
+              <div className="flow-sub">{stage.detail}</div>
+            </div>
+            {idx < stages.length - 1 && (
+              <div
+                className={"flow-link" + (queueBusy ? " pulsing" : "")}
+                aria-hidden="true"
+              >
+                <span className="flow-track" />
+                <ArrowRight size={15} />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function LiveDualGraph({
+  liveHistory,
+  visibleSeries,
+  runningSeries,
+}: {
+  liveHistory: LiveSample[];
+  visibleSeries: Series;
+  runningSeries: Series;
+}) {
+  const [source, setSource] = useState<"live" | "cw">("live");
+  const [focus, select] = useState<number>();
+  const gradId = useId();
+
+  const cwLen = Math.min(
+    visibleSeries.points.length,
+    runningSeries.points.length,
+  );
+  const useLive = source === "live" && liveHistory.length > 0;
+  const points = useLive
+    ? liveHistory.map((p) => ({
+        at: p.at,
+        queue: p.waiting,
+        workers: p.running,
+        desired: p.desired,
+      }))
+    : visibleSeries.points.slice(-cwLen).map((p, i) => ({
+        at: p.at,
+        queue: p.value,
+        workers: runningSeries.points.slice(-cwLen)[i]?.value ?? 0,
+        desired: runningSeries.points.slice(-cwLen)[i]?.value ?? 0,
+      }));
+
+  const queueVals = points.map((p) => p.queue);
+  const workerVals = points.map((p) => p.workers);
+  const maxQueueRaw = Math.max(10, ...queueVals);
+  const qStep = Math.ceil(maxQueueRaw / 4 / 5) * 5 || Math.ceil(maxQueueRaw / 4);
+  const maxQueue = Math.max(4, 4 * qStep);
+  const maxWorkers = Math.max(5, ...workerVals, ...points.map((p) => p.desired));
+
+  const qLine = curve(queueVals, maxQueue, 600, 180);
+  const wLine = curve(workerVals, maxWorkers, 600, 180);
+  const index =
+    focus === undefined ? undefined : Math.min(focus, points.length - 1);
+  const activePoint = index === undefined ? undefined : points[index];
+  const current = points.at(-1);
+  const pos =
+    index === undefined ? 0 : (100 * index) / Math.max(1, points.length - 1);
+
+  return (
+    <section className="card graph dual-graph">
+      <div className="flex justify-between items-start gap-2 flex-wrap">
+        <div>
+          <h2>Queue depth &amp; running workers over time</h2>
+          <div className="legend">
+            <i style={{ background: "#38bdf8" }} />
+            SQS visible messages (left)
+            <i style={{ background: "#34d399" }} />
+            Running ECS tasks (right)
+          </div>
+        </div>
+        <select
+          aria-label="Queue and worker timeline source"
+          className="period"
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value as "live" | "cw");
+            select(undefined);
+          }}
+        >
+          <option value="live">Live AWS stream (5s polls)</option>
+          <option value="cw">CloudWatch window (1m steps)</option>
+        </select>
+      </div>
+      {useLive && points.length < 2 && (
+        <p className="notice">
+          Collecting live 5s samples ({points.length} captured) · keep this tab
+          open during upload to watch queue growth and ECS scale-out live.
+        </p>
+      )}
+      {!useLive && visibleSeries.state !== "current" && (
+        <p className="notice">
+          CloudWatch {visibleSeries.state} · switch to Live AWS stream for
+          immediate SQS/ECS readings.
+        </p>
+      )}
+      {current ? (
+        <div
+          className="plot dual-plot"
+          style={{ color: "#38bdf8" }}
+          onPointerMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            select(
+              Math.max(
+                0,
+                Math.round(
+                  ((e.clientX - r.left) / r.width) * Math.max(0, points.length - 1),
+                ),
+              ),
+            );
+          }}
+          onPointerLeave={() => select(undefined)}
+          role="slider"
+          aria-label="Live queue and worker samples"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(0, points.length - 1)}
+          aria-valuenow={index ?? Math.max(0, points.length - 1)}
+          aria-valuetext={`${exactTime((activePoint ?? current).at)} · ${(activePoint ?? current).queue} queued · ${(activePoint ?? current).workers} running workers`}
+          tabIndex={0}
+          onFocus={() => select(Math.max(0, points.length - 1))}
+          onBlur={() => select(undefined)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              select(
+                Math.max(
+                  0,
+                  Math.min(
+                    points.length - 1,
+                    (index ?? points.length - 1) +
+                      (e.key === "ArrowLeft" ? -1 : 1),
+                  ),
+                ),
+              );
+            }
+          }}
+        >
+          {[0, 1, 2, 3, 4].map((n) => (
+            <div className="gridline" key={n} style={{ bottom: n * 25 + "%" }}>
+              <span>{n * qStep}</span>
+              <span className="right-axis">
+                {Math.round((n * maxWorkers) / 4)}
+              </span>
+            </div>
+          ))}
+          <svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 600 180"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop stopColor="#38bdf8" stopOpacity=".28" />
+                <stop offset="1" stopColor="#38bdf8" stopOpacity=".02" />
+              </linearGradient>
+            </defs>
+            <path d={qLine + " L600 180 L0 180Z"} fill={`url(#${gradId})`} />
+            <path
+              d={qLine}
+              stroke="#38bdf8"
+              fill="none"
+              strokeWidth="2.5"
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              d={wLine}
+              stroke="#34d399"
+              fill="none"
+              strokeWidth="2.5"
+              vectorEffect="non-scaling-stroke"
+            />
+            {points.length === 1 && (
+              <>
+                <circle
+                  cx={300}
+                  cy={180 - (points[0].queue / maxQueue) * 180}
+                  r={5}
+                  fill="#38bdf8"
+                />
+                <circle
+                  cx={300}
+                  cy={180 - (points[0].workers / maxWorkers) * 180}
+                  r={5}
+                  fill="#34d399"
+                />
+              </>
+            )}
+          </svg>
+          {points.map((point, n) =>
+            n === 0 ||
+            n === points.length - 1 ||
+            (points.length > 5 &&
+              n % Math.ceil(points.length / 5) === 0 &&
+              n < points.length - 1) ? (
+              <span
+                className="tick"
+                style={{
+                  left: (n * 100) / Math.max(1, points.length - 1) + "%",
+                }}
+                key={n + point.at}
+              >
+                {exactTime(point.at)}
+              </span>
+            ) : null,
+          )}
+          {activePoint && (
+            <div className="guide" style={{ left: pos + "%" }}>
+              <i
+                style={{
+                  bottom: (100 * activePoint.queue) / maxQueue + "%",
+                }}
+              />
+              <span style={pos > 55 ? { right: 6 } : { left: 6 }}>
+                {exactTime(activePoint.at)} · {activePoint.queue} msg ·{" "}
+                {activePoint.workers}/{activePoint.desired} workers
+              </span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <p className="empty">No reported samples.</p>
+      )}
+    </section>
+  );
+}
+
+export function Monitoring({
+  metrics: m,
+  jobs = [],
+  liveHistory = [],
+  admitted = true,
+  lastUpdated,
+  pollSeconds = 5,
+  onPollChange,
+  onRefreshNow,
+  refreshing = false,
+  apiError = "",
+  isLive = import.meta.env.MODE === "live",
+}: {
+  metrics: Metrics;
+  jobs?: ImageJob[];
+  liveHistory?: LiveSample[];
+  admitted?: boolean;
+  lastUpdated?: string;
+  pollSeconds?: number;
+  onPollChange?: (seconds: number) => void;
+  onRefreshNow?: () => void;
+  refreshing?: boolean;
+  apiError?: string;
+  isLive?: boolean;
+}) {
+  const s = m.series;
+  const cpu = latestValue(s.cpuPercent);
+  const memory = latestValue(s.memoryPercent);
+  const oldest = latestValue(s.oldestSeconds);
+  const processing = jobs.filter(active).length;
+  const completed = jobs.filter((j) => j.status === "COMPLETED").length;
+  const failedCount = jobs.filter(failed).length;
+  const uploaded = jobs.length;
+  const cwStale = [
+    s.cpuPercent.state,
+    s.memoryPercent.state,
+    s.visible.state,
+  ].some((state) => state === "stale" || state === "partial");
+  const boundsLabel =
+    m.capacity.min !== undefined && m.capacity.max !== undefined
+      ? `${m.capacity.min}–${m.capacity.max}`
+      : "—";
+
+  return (
+    <div className="infra-dash">
+      <div className="dash-bar card">
+        <div className="dash-meta">
+          <span className={"dash-pill " + (apiError ? "err" : "live")}>
+            <Activity size={14} />
+            {isLive ? "Live AWS telemetry" : "Simulated metrics · Local demo"}
+          </span>
+          <span className="dash-stamp">
+            <Clock3 size={14} />
+            Last updated:{" "}
+            <strong>{exactTime(lastUpdated ?? m.observedAt)}</strong>
+            {cwStale ? " · CloudWatch historical lag" : ""}
+          </span>
+        </div>
+        <div className="dash-actions">
+          {onPollChange && (
+            <label className="dash-poll-label">
+              <span>Refresh</span>
+              <select
+                aria-label="Auto-refresh interval"
+                className="period"
+                value={pollSeconds}
+                onChange={(e) => onPollChange(Number(e.target.value))}
+              >
+                <option value={5}>Every 5s</option>
+                <option value={10}>Every 10s</option>
+                <option value={0}>Paused</option>
+              </select>
+            </label>
+          )}
+          {onRefreshNow && (
+            <button
+              type="button"
+              className="secondary dash-refresh-btn"
+              onClick={onRefreshNow}
+              disabled={refreshing}
+            >
+              <RefreshCw
+                size={14}
+                className={refreshing ? "animate-spin" : ""}
+              />
+              Refresh now
+            </button>
+          )}
+        </div>
+      </div>
+
+      {apiError && (
+        <p className="notice red" role="alert">
+          {apiError} Showing last received AWS snapshot from{" "}
+          {exactTime(lastUpdated ?? m.observedAt)}.
+        </p>
+      )}
+
+      <div className="kpi-grid">
+        <section className="card kpi-card">
+          <div className="kpi-head">
+            <span>SQS Queue Depth</span>
+            <Layers3 size={16} />
+          </div>
+          <strong>{m.waiting}</strong>
+          <small>
+            {m.inFlight} in flight · Oldest{" "}
+            {oldest !== undefined ? `${Math.round(oldest)}s` : "—"}
+          </small>
+        </section>
+        <section className="card kpi-card">
+          <div className="kpi-head">
+            <span>ECS Fargate Workers</span>
+            <Server size={16} />
+          </div>
+          <strong>
+            {m.capacity.running} / {m.capacity.desired}
+          </strong>
+          <small>
+            {m.capacity.pending} pending · Min–Max {boundsLabel}
+          </small>
+        </section>
+        <section className="card kpi-card">
+          <div className="kpi-head">
+            <span>Dead-Letter Queue</span>
+            <TriangleAlert size={16} />
+          </div>
+          <strong>{m.dlqVisible}</strong>
+          <small>
+            {m.dlqVisible > 0
+              ? "Retained failed messages"
+              : "No messages in DLQ"}
+          </small>
+        </section>
+        <section className="card kpi-card">
+          <div className="kpi-head">
+            <span>CloudWatch CPU &amp; Mem</span>
+            <Cpu size={16} />
+          </div>
+          <strong>
+            {cpu !== undefined ? `${cpu.toFixed(1)}%` : "—"} ·{" "}
+            {memory !== undefined ? `${memory.toFixed(1)}%` : "—"}
+          </strong>
+          <small>
+            Window state: {s.cpuPercent.state} / {s.memoryPercent.state}
+          </small>
+        </section>
+        <section className="card kpi-card">
+          <div className="kpi-head">
+            <span>Workspace Images</span>
+            <ImageIcon size={16} />
+          </div>
+          <strong>
+            {completed} / {uploaded}
+          </strong>
+          <small>
+            {processing} processing · {failedCount} failed
+          </small>
+        </section>
+      </div>
+
+      <PipelineFlow
+        metrics={m}
+        admitted={admitted}
+        uploaded={uploaded}
+        processing={processing}
+        completed={completed}
+        failedCount={failedCount}
+        cpu={cpu}
+        memory={memory}
+        oldest={oldest}
+      />
+
       <div className="pair">
-        <Graph series={s.visible} label="Queue depth" unit="Visible messages" />
+        <LiveDualGraph
+          liveHistory={liveHistory}
+          visibleSeries={s.visible}
+          runningSeries={s.runningTasks}
+        />
         <Pipeline metrics={m} />
       </div>
+
       <div className="twocol">
+        <section className="card pad scaling-card">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2>Application Auto Scaling events</h2>
+              <p className="muted">
+                Actual AWS ECS step-scaling decisions &amp; timestamps
+              </p>
+            </div>
+            <span className="dash-bounds">Bounds {boundsLabel}</span>
+          </div>
+          {m.scalingEvents.length > 0 ? (
+            <div className="scale-list">
+              {m.scalingEvents.map((ev) => {
+                const dir = scalingKind(ev.cause, ev.description);
+                return (
+                  <div className="scale-row" key={ev.id}>
+                    <span className={"scale-badge " + dir}>
+                      {dir === "in" ? (
+                        <ArrowDownRight size={14} />
+                      ) : (
+                        <ArrowUpRight size={14} />
+                      )}
+                      {dir === "in" ? "Scale in" : "Scale out"}
+                    </span>
+                    <div className="scale-info">
+                      <strong>{ev.description}</strong>
+                      <small>{ev.cause || ev.statusCode}</small>
+                    </div>
+                    <div className="scale-time">
+                      <span>{stamp(ev.startedAt)}</span>
+                      <small>{ev.statusCode}</small>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted my-4">
+              No recent AWS Application Auto Scaling activities recorded for
+              this service.
+            </p>
+          )}
+          <div className="scale-row">
+            <ListChecks size={16} /> Current ECS target / running{" "}
+            <b className="ml-auto">
+              {m.capacity.desired} desired · {m.capacity.running} running ·{" "}
+              {m.capacity.pending} pending
+            </b>
+          </div>
+        </section>
+
+        <Graph
+          series={s.visible}
+          label="Queue depth"
+          unit="Visible messages"
+          color="#38bdf8"
+        />
         <Graph
           series={s.runningTasks}
           other={s.desiredTasks}
           label="Worker capacity"
+          color="#34d399"
         />
         <Graph
           series={s.imagesPerMinute}
           label="Processing activity"
-          color="#09876c"
+          color="#10b981"
         />
-        <Graph series={s.cpuPercent} label="CPU utilization" unit="Percent" />
+        <Graph
+          series={s.cpuPercent}
+          label="CPU utilization"
+          unit="Percent"
+          color="#a78bfa"
+        />
         <Graph
           series={s.memoryPercent}
           label="Memory utilization"
           unit="Percent"
-          color="#1681ca"
+          color="#38bdf8"
         />
-        <Graph series={s.oldestSeconds} label="Oldest message" unit="Seconds" />
+        <Graph
+          series={s.oldestSeconds}
+          label="Oldest message"
+          unit="Seconds"
+          color="#fbbf24"
+        />
         <Graph
           series={s.processingP95Ms}
           label="P95 processing time"
           unit="Milliseconds"
-          color="#09876c"
+          color="#34d399"
         />
         <Graph
           series={s.failedAttempts}
           label="Failed attempts"
           unit="Attempts per minute"
-          color="#d34863"
+          color="#fb7185"
         />
-        <section className="card pad">
-          <h2>Scaling activity</h2>
-          <p className="muted">Changes in sampled running workers</p>
-          {s.runningTasks.points.map((p, i, points) =>
-            i && points[i - 1].value !== p.value ? (
-              <div className="scale-row" key={p.at}>
-                <Boxes size={16} /> {points[i - 1].value} → {p.value} workers{" "}
-                <Clock3 className="ml-auto" size={14} />
-                {time(p.at)}
-              </div>
-            ) : null,
-          )}
-          <div className="scale-row">
-            <ListChecks size={16} /> Current target{" "}
-            <b className="ml-auto">{m.capacity.desired}</b>
-          </div>
-        </section>
       </div>
-    </>
+    </div>
   );
 }
