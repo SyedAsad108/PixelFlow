@@ -1,0 +1,371 @@
+openapi: 3.1.0
+info:
+  title: PixelFlow image API
+  version: 0.8.0
+  description: >
+    Local contract for API Gateway HTTP API v2. The identity discovery URL is a placeholder.
+    Direct S3 transfers use the returned short-lived URL and headers. Never log these URLs.
+security:
+  - jwt: [pixelflow/images]
+paths:
+  /images/upload-url:
+    post:
+      operationId: reserveImage
+      parameters:
+        - $ref: '#/components/parameters/RequestKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/File' }
+      responses:
+        '201':
+          description: New reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        '200':
+          description: Retry of an existing reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        default: { $ref: '#/components/responses/Error' }
+  /uploads:
+    post:
+      operationId: reserveUpload
+      parameters:
+        - $ref: '#/components/parameters/RequestKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/File' }
+      responses:
+        '201':
+          description: New reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        '200':
+          description: Retry of an existing reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ticket' }
+        default: { $ref: '#/components/responses/Error' }
+  /uploads/batch:
+    post:
+      operationId: reserveChunk
+      parameters:
+        - $ref: '#/components/parameters/RequestKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Batch' }
+      responses:
+        '201':
+          description: New reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chunk' }
+        '200':
+          description: Retry of an existing reservation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Chunk' }
+        default: { $ref: '#/components/responses/Error' }
+  /images:
+    get:
+      operationId: listImages
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        default: { $ref: '#/components/responses/Error' }
+  /images/{imageId}:
+    get:
+      operationId: getImage
+      parameters:
+        - $ref: '#/components/parameters/ImageId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        default: { $ref: '#/components/responses/Error' }
+  /images/{imageId}/thumbnail:
+    get:
+      operationId: getThumbnail
+      parameters:
+        - $ref: '#/components/parameters/ImageId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Download' }
+        default: { $ref: '#/components/responses/Error' }
+  /batches/{batchId}:
+    get:
+      operationId: getProgress
+      parameters:
+        - $ref: '#/components/parameters/BatchId'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Progress' }
+        default: { $ref: '#/components/responses/Error' }
+  /failures:
+    get:
+      operationId: listFailures
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Page' }
+        default: { $ref: '#/components/responses/Error' }
+  /health:
+    get:
+      operationId: getHealth
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        default: { $ref: '#/components/responses/Error' }
+  /metrics:
+    get:
+      operationId: getMetrics
+      security:
+        - jwt: [pixelflow/metrics]
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Metrics' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    jwt:
+      type: openIdConnect
+      openIdConnectUrl: https://identity.example.invalid/.well-known/openid-configuration
+  parameters:
+    RequestKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: New random identifier per logical request. Reuse only with the identical chunk.
+      schema: { type: string, pattern: '^[A-Za-z0-9_-]{16,80}$' }
+    ImageId:
+      in: path
+      name: imageId
+      required: true
+      schema: { $ref: '#/components/schemas/ImageId' }
+    BatchId:
+      in: path
+      name: batchId
+      required: true
+      schema: { $ref: '#/components/schemas/BatchId' }
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+    Cursor:
+      in: query
+      name: cursor
+      schema: { type: string, minLength: 1, maxLength: 2048 }
+  responses:
+    Error:
+      description: >
+        400 invalid input or cursor, 401 unauthenticated, 403 insufficient scope,
+        404 hidden or missing, 409 conflicting request, batch full or thumbnail unavailable,
+        410 missing completed object, 413 size limit, 415 JSON required, 429 quota,
+        500 internal failure or 503 admission or dependency unavailable.
+        Gateway rejections before Lambda can have a different envelope.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code]
+            properties:
+              code: { type: string, pattern: '^[A-Z_]+$' }
+  schemas:
+    ImageId: { type: string, pattern: '^[0-9a-f]{64}$' }
+    BatchId: { type: string, pattern: '^[0-9a-f]{32}$' }
+    State: { type: string, enum: [PENDING, PROCESSING, RETRYING, COMPLETED, FAILED, EXPIRED, UPLOAD_FAILED] }
+    Instant: { type: string, format: date-time }
+    Count: { type: integer, minimum: 0 }
+    File:
+      type: object
+      additionalProperties: false
+      required: [filename, contentType, size, sha256]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 180, description: Safe basename under 256 UTF-8 bytes with matching extension }
+        contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+        size: { type: integer, minimum: 1, maximum: 26214400 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: Lowercase hexadecimal SHA-256 of the original bytes }
+    Batch:
+      type: object
+      additionalProperties: false
+      required: [files]
+      properties:
+        batchId: { $ref: '#/components/schemas/BatchId' }
+        files:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { $ref: '#/components/schemas/File' }
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [imageId, batchId, status, upload]
+      properties:
+        imageId: { $ref: '#/components/schemas/ImageId' }
+        batchId: { $ref: '#/components/schemas/BatchId' }
+        status: { $ref: '#/components/schemas/State' }
+        upload:
+          description: Null when already claimed or the reservation window is closed.
+          oneOf:
+            - { type: 'null' }
+            - $ref: '#/components/schemas/Upload'
+    Upload:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt, headers, contentLength]
+      properties:
+        url: { type: string, format: uri, pattern: '^https://' }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+        contentLength: { type: integer, minimum: 1, maximum: 26214400 }
+        headers:
+          type: object
+          additionalProperties: false
+          required: [Content-Type, If-None-Match, x-amz-checksum-sha256]
+          properties:
+            Content-Type: { type: string, enum: [image/jpeg, image/png, image/webp] }
+            If-None-Match: { const: '*' }
+            x-amz-checksum-sha256: { type: string, minLength: 44, maxLength: 44 }
+    Chunk:
+      type: object
+      additionalProperties: false
+      required: [batchId, items]
+      properties:
+        batchId: { $ref: '#/components/schemas/BatchId' }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items: { $ref: '#/components/schemas/Ticket' }
+    Download:
+      type: object
+      additionalProperties: false
+      required: [url, expiresAt]
+      properties:
+        url: { type: string, format: uri, pattern: '^https://' }
+        expiresAt: { $ref: '#/components/schemas/Instant' }
+    Job:
+      type: object
+      additionalProperties: false
+      required: [imageId, batchId, filename, status, attempts, createdAt]
+      properties:
+        imageId: { $ref: '#/components/schemas/ImageId' }
+        batchId: { $ref: '#/components/schemas/BatchId' }
+        filename: { type: string }
+        status: { $ref: '#/components/schemas/State' }
+        uploadWindowClosed: { type: boolean }
+        errorCode: { type: string }
+        originalFormat: { type: string }
+        thumbnailFormat: { type: string }
+        attempts: { $ref: '#/components/schemas/Count' }
+        originalWidth: { $ref: '#/components/schemas/Count' }
+        originalHeight: { $ref: '#/components/schemas/Count' }
+        thumbnailWidth: { $ref: '#/components/schemas/Count' }
+        thumbnailHeight: { $ref: '#/components/schemas/Count' }
+        originalSize: { $ref: '#/components/schemas/Count' }
+        thumbnailSize: { $ref: '#/components/schemas/Count' }
+        processingTimeMs: { $ref: '#/components/schemas/Count' }
+        createdAt: { $ref: '#/components/schemas/Instant' }
+        uploadedAt: { $ref: '#/components/schemas/Instant' }
+        processingStartedAt: { $ref: '#/components/schemas/Instant' }
+        completedAt: { $ref: '#/components/schemas/Instant' }
+        failedAt: { $ref: '#/components/schemas/Instant' }
+    Page:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Job' }
+        nextCursor:
+          type: [string, 'null']
+          description: Continue until null even for an empty filtered page.
+    Progress:
+      type: object
+      additionalProperties: false
+      required: [batchId, total, counts, notIndexed, completionPercent]
+      properties:
+        batchId: { $ref: '#/components/schemas/BatchId' }
+        total: { type: integer, minimum: 1, maximum: 1000 }
+        notIndexed: { $ref: '#/components/schemas/Count' }
+        completionPercent: { type: number, minimum: 0, maximum: 100 }
+        counts:
+          type: object
+          required: [PENDING, PROCESSING, RETRYING, COMPLETED, FAILED, EXPIRED, UPLOAD_FAILED]
+          maxProperties: 7
+          additionalProperties: { $ref: '#/components/schemas/Count' }
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, admission]
+      properties:
+        status: { const: ok }
+        admission: { type: string, enum: [open, suspended, unavailable] }
+    Metrics:
+      type: object
+      additionalProperties: false
+      required: [observedAt, capacity, waiting, inFlight, dlqVisible, series]
+      properties:
+        observedAt: { $ref: '#/components/schemas/Instant' }
+        capacity:
+          type: object
+          required: [desired, pending, running]
+          maxProperties: 3
+          additionalProperties: { $ref: '#/components/schemas/Count' }
+        waiting: { $ref: '#/components/schemas/Count' }
+        inFlight: { $ref: '#/components/schemas/Count' }
+        dlqVisible: { $ref: '#/components/schemas/Count' }
+        series:
+          type: object
+          required: [cpuPercent, memoryPercent, desiredTasks, runningTasks, visible, oldestSeconds, imagesPerMinute, failedAttempts, processingP95Ms]
+          maxProperties: 9
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            required: [state, points]
+            properties:
+              state: { type: string, enum: [missing, partial, stale, current] }
+              points:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [at, value]
+                  properties:
+                    at: { $ref: '#/components/schemas/Instant' }
+                    value: { type: number }
