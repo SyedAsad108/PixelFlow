@@ -22,7 +22,7 @@ resource "aws_iam_role" "site_publish" {
       "${local.github}:repository_id"       = "1494242301"
       "${local.github}:repository_owner_id" = "181968760"
       "${local.github}:environment"         = "worker-production"
-      "${local.github}:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@5ccd42e845abcef68cafbaca319eedabe0c20f2c"
+      "${local.github}:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@5605ddcf89cc7b1f0301afd39d152ae643094d28"
     } }
   }] })
 }
@@ -33,7 +33,7 @@ resource "aws_iam_role_policy" "site_publish" {
   name  = "approved-static-files"
   lifecycle {
     precondition {
-      condition     = filesha256("${path.module}/release.sha256") == "c75ca2d1959b4c91ed57601f378501d40e87beb2d68c4d03d93f29099686877f" && toset(local.reviewed_files) == local.files
+      condition     = filesha256("${path.module}/release.sha256") == "d92f7d032bbd9e4fea7500830af6bf4cb3a7714c4555b3e48c9b16504ae07b5e" && toset(local.reviewed_files) == local.files
       error_message = "Check the independent release manifest and the live build."
     }
   }
