@@ -22,7 +22,7 @@ resource "aws_iam_role" "site_publish" {
       "${local.github}:repository_id"       = "1494242301"
       "${local.github}:repository_owner_id" = "181968760"
       "${local.github}:environment"         = "worker-production"
-      "${local.github}:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@b5ff38c1ffc5c51ea1ee42f3292064b1887dea86"
+      "${local.github}:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/site-publish.yml@ba59b4e7ea78aa6c15fc6dc1f0d531dc2774fd89"
     } }
   }] })
 }
