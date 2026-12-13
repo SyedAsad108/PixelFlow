@@ -131,5 +131,8 @@ def test_cold_start_defaults_closed_and_requires_secure_cursor_parameter(app, mo
         param.get_parameter.assert_called_with(Name="/local/cursor", WithDecryption=True)
         assert api.handler(event(SINGLE, file()), None)["statusCode"] == 503
         assert secret not in caplog.text
+        monkeypatch.setenv("DAILY_UPLOAD_LIMIT", "0")
+        api.configured.cache_clear()
+        assert api.configured().jobs.daily_limit == 0
     finally:
         api.configured.cache_clear()

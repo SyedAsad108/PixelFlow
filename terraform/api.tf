@@ -17,6 +17,15 @@ variable "cursor_key" {
     error_message = "Supply an ephemeral random cursor key for the API."
   }
 }
+variable "demo_disable_daily_upload_quota" {
+  description = "Disable the daily signed-upload count for demonstration environments (set false to enforce 100/day)."
+  type        = bool
+  default     = true
+  validation {
+    condition     = !var.demo_disable_daily_upload_quota || contains(["dev", "demo"], var.environment)
+    error_message = "The daily upload quota override is available only in dev or demo."
+  }
+}
 locals {
   api_enabled = var.site_origin != ""
   login_url   = endswith(var.site_origin, ".amazonaws.com") ? "${var.site_origin}/index.html" : "${var.site_origin}/"
@@ -86,9 +95,10 @@ resource "aws_cognito_user_pool_client" "browser" {
   callback_urls                        = [local.login_url]
   logout_urls                          = [local.login_url]
   prevent_user_existence_errors        = "ENABLED"
-  access_token_validity                = 15
-  id_token_validity                    = 15
-  refresh_token_validity               = 1
+  enable_token_revocation              = true
+  access_token_validity                = 60
+  id_token_validity                    = 60
+  refresh_token_validity               = 2
   token_validity_units {
     access_token  = "minutes"
     id_token      = "minutes"
@@ -157,7 +167,7 @@ resource "aws_lambda_function" "api" {
       OPERATOR_GROUP     = aws_cognito_user_group.operators[each.key].name
       CURSOR_PARAMETER   = aws_ssm_parameter.cursor[each.key].name
       ALLOW_UPLOADS      = tostring(var.run_worker)
-      DAILY_UPLOAD_LIMIT = "100"
+      DAILY_UPLOAD_LIMIT = var.demo_disable_daily_upload_quota ? "0" : "100"
     }
   }
   depends_on = [aws_iam_role_policy.api]
@@ -215,8 +225,8 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
   default_route_settings {
-    throttling_burst_limit = 20
-    throttling_rate_limit  = 10
+    throttling_burst_limit = 100
+    throttling_rate_limit  = 50
   }
   depends_on = [aws_apigatewayv2_route.images, aws_lambda_permission.gateway]
 }

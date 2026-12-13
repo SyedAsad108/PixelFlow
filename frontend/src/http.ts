@@ -1,12 +1,25 @@
 import { ApiError, type Client, type Prepared, type Transfer } from "./client";
 import type { ImageJob, Ticket, Page, Health, Metrics, Batch } from "./types";
 
-// Kept separate from the offline build. The identity host supplies an in-memory
-// access token and approved origins when a deployed environment is integrated.
+const PUT_CONCURRENCY = 4;
+const MAX_RETRIES = 4;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function retryDelay(attempt: number, header?: string | null) {
+  const parsed = header ? Number(header) : NaN;
+  if (Number.isFinite(parsed) && parsed > 0 && parsed <= 10) {
+    return parsed * 1000;
+  }
+  const base = Math.min(8000, 300 * 2 ** attempt);
+  return base + Math.floor(Math.random() * 150);
+}
+
+// Kept separate from the offline build. The identity host supplies a token
+// callback (supporting silent refresh) and approved origins when deployed.
 export function httpClient(
   origin: string,
   storageHosts: string[],
-  token: () => Promise<string>,
+  token: (force?: boolean) => Promise<string>,
 ): Client {
   if (new URL(origin).origin !== origin || !origin.startsWith("https://"))
     throw Error("Invalid API origin.");
@@ -26,24 +39,47 @@ export function httpClient(
     body?: unknown,
     key?: string,
   ): Promise<T> {
-    const headers: Record<string, string> = {
-      Authorization: "Bearer " + (await token()),
-    };
-    if (key) {
-      headers["Content-Type"] = "application/json";
-      headers["Idempotency-Key"] = key;
+    let forceToken = false;
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const headers: Record<string, string> = {
+        Authorization: "Bearer " + (await token(forceToken)),
+      };
+      forceToken = false;
+      if (key) {
+        headers["Content-Type"] = "application/json";
+        headers["Idempotency-Key"] = key;
+      }
+      let response: Response;
+      try {
+        response = await fetch(origin + path, {
+          headers,
+          signal: AbortSignal.timeout(15000),
+          method: body ? "POST" : "GET",
+          body: body ? JSON.stringify(body) : undefined,
+          cache: "no-store",
+          redirect: "error",
+          credentials: "omit",
+        });
+      } catch {
+        if (attempt + 1 >= MAX_RETRIES) throw new ApiError(503);
+        await sleep(retryDelay(attempt));
+        continue;
+      }
+      if (response.status === 401 && attempt === 0) {
+        forceToken = true;
+        continue;
+      }
+      if (
+        (response.status === 429 || response.status === 503) &&
+        attempt + 1 < MAX_RETRIES
+      ) {
+        await sleep(retryDelay(attempt, response.headers.get("retry-after")));
+        continue;
+      }
+      if (!response.ok) throw new ApiError(response.status);
+      return response.json();
     }
-    const response = await fetch(origin + path, {
-      headers,
-      signal: AbortSignal.timeout(15000),
-      method: body ? "POST" : "GET",
-      body: body ? JSON.stringify(body) : undefined,
-      cache: "no-store",
-      redirect: "error",
-      credentials: "omit",
-    });
-    if (!response.ok) throw new ApiError(response.status);
-    return response.json();
+    throw new ApiError(503);
   }
   async function media(job: ImageJob, original: boolean) {
     if (original) throw Error("No original is stored in this browser.");
@@ -89,14 +125,31 @@ export function httpClient(
     let tickets = await reserve();
     if (tickets.length !== files.length)
       throw Error("Incomplete batch reservation.");
-    for (const [i, { file }] of files.entries()) {
-      for (let n = 0; n < 2; n++) {
+    let renewing: Promise<void> | null = null;
+    const renew = () => {
+      if (renewing) return renewing;
+      renewing = (async () => {
+        const next = await reserve();
+        if (
+          next.length !== tickets.length ||
+          next.some((t, j) => t.imageId !== tickets[j].imageId)
+        )
+          throw new ApiError(409);
+        tickets = next;
+      })().finally(() => {
+        renewing = null;
+      });
+      return renewing;
+    };
+    async function sendOne(i: number, file: File) {
+      let renewed = false;
+      for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
         const ticket = tickets[i];
         const put = ticket.upload;
         if (!put) {
           if (ticket.status === "PENDING") throw new ApiError(410);
           progress(i, 100);
-          break;
+          return;
         }
         if (
           put.contentLength !== file.size ||
@@ -104,48 +157,70 @@ export function httpClient(
         )
           throw Error("Upload metadata changed.");
         let status = 403;
-        if (Date.parse(put.expiresAt) > Date.now())
-          status = await new Promise<number>((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            xhr.open("PUT", checked(put.url));
-            xhr.timeout = 60000;
-            // Storage receives signed transfer headers only. The browser sets Content-Length.
-            for (const h of [
-              "Content-Type",
-              "If-None-Match",
-              "x-amz-checksum-sha256",
-            ] as const)
-              xhr.setRequestHeader(h, put.headers[h]);
-            xhr.upload.onprogress = (e) =>
-              progress(
-                i,
-                Math.min(99, Math.floor((100 * e.loaded) / file.size)),
-              );
-            xhr.onload = () => resolve(xhr.status);
-            xhr.onerror = xhr.ontimeout = () => reject(new ApiError(503));
-            xhr.send(file);
-          });
+        if (Date.parse(put.expiresAt) > Date.now()) {
+          try {
+            status = await new Promise<number>((resolve, reject) => {
+              const xhr = new XMLHttpRequest();
+              xhr.open("PUT", checked(put.url));
+              xhr.timeout = 60000;
+              // Storage receives signed transfer headers only. The browser sets Content-Length.
+              for (const h of [
+                "Content-Type",
+                "If-None-Match",
+                "x-amz-checksum-sha256",
+              ] as const)
+                xhr.setRequestHeader(h, put.headers[h]);
+              xhr.upload.onprogress = (e) =>
+                progress(
+                  i,
+                  Math.min(99, Math.floor((100 * e.loaded) / file.size)),
+                );
+              xhr.onload = () => resolve(xhr.status);
+              xhr.onerror = xhr.ontimeout = () => reject(new ApiError(503));
+              xhr.send(file);
+            });
+          } catch {
+            if (attempt + 1 >= MAX_RETRIES) throw new ApiError(503);
+            await sleep(retryDelay(attempt));
+            continue;
+          }
+        }
         if (status >= 200 && status < 300) {
           progress(i, 100);
-          break;
+          return;
         }
         if (
           status === 412 &&
           (await detail(ticket.imageId)).status !== "PENDING"
         ) {
           progress(i, 100);
-          break;
+          return;
         }
-        if (n || status !== 403) throw new ApiError(status);
-        const renewed = await reserve();
-        if (
-          renewed.length !== tickets.length ||
-          renewed.some((t, j) => t.imageId !== tickets[j].imageId)
-        )
-          throw new ApiError(409);
-        tickets = renewed;
+        if (status === 403 && !renewed) {
+          renewed = true;
+          await renew();
+          continue;
+        }
+        if ((status === 429 || status === 503) && attempt + 1 < MAX_RETRIES) {
+          await sleep(retryDelay(attempt));
+          continue;
+        }
+        throw new ApiError(status);
       }
+      throw new ApiError(503);
     }
+    let cursor = 0;
+    const workers = Array.from(
+      { length: Math.min(PUT_CONCURRENCY, files.length) },
+      async () => {
+        while (true) {
+          const i = cursor++;
+          if (i >= files.length) return;
+          await sendOne(i, files[i].file);
+        }
+      },
+    );
+    await Promise.all(workers);
     return tickets;
   }
   return {

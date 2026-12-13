@@ -384,10 +384,39 @@ run "api_opt_in" {
       !aws_cognito_user_pool_client.browser["api"].generate_secret &&
       length(aws_dynamodb_table.jobs.global_secondary_index) == 2 &&
       one(one(aws_s3_bucket_cors_configuration.browser["input"].cors_rule).allowed_origins) == var.site_origin &&
-      one(one(aws_s3_bucket_cors_configuration.browser["output"].cors_rule).allowed_methods) == "GET"
+      one(one(aws_s3_bucket_cors_configuration.browser["output"].cors_rule).allowed_methods) == "GET" &&
+      aws_lambda_function.api["api"].environment[0].variables.DAILY_UPLOAD_LIMIT == "0" &&
+      aws_cognito_user_pool_client.browser["api"].access_token_validity == 60 &&
+      aws_cognito_user_pool_client.browser["api"].id_token_validity == 60 &&
+      aws_cognito_user_pool_client.browser["api"].refresh_token_validity == 2 &&
+      aws_cognito_user_pool_client.browser["api"].enable_token_revocation &&
+      one(aws_apigatewayv2_stage.default["api"].default_route_settings).throttling_rate_limit == 50 &&
+      one(aws_apigatewayv2_stage.default["api"].default_route_settings).throttling_burst_limit == 100
     )
-    error_message = "Require restricted identity, ten scoped routes, owner queries and narrow CORS."
+    error_message = "Require restricted identity, 24h+ refreshable tokens, ten scoped routes, burst throttling, narrow CORS and demo quota disabled."
   }
+}
+
+run "api_quota_enforced" {
+  command = plan
+  variables {
+    site_origin                     = "https://example.cloudfront.net"
+    cursor_key                      = "mock-only-key-for-terraform-test-0000"
+    demo_disable_daily_upload_quota = false
+  }
+  assert {
+    condition     = aws_lambda_function.api["api"].environment[0].variables.DAILY_UPLOAD_LIMIT == "100"
+    error_message = "Explicitly disabling the demo override must restore the 100-upload daily quota."
+  }
+}
+
+run "reject_prod_quota_override" {
+  command = plan
+  variables {
+    environment                     = "prod"
+    demo_disable_daily_upload_quota = true
+  }
+  expect_failures = [var.demo_disable_daily_upload_quota]
 }
 
 run "release_off" {

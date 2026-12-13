@@ -164,3 +164,182 @@ test("empty failure pages continue and repeated cursors stop", async ({
     ),
   ).toContain("Could not load all pages");
 });
+test("429 message avoids daily quota block and multi-batch >100 transfers succeed", async ({
+  page,
+}) => {
+  let counter = 0;
+  await page.route("https://api.invalid/**", async (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/health")) {
+      return route.fulfill({ json: { status: "ok", admission: "open" } });
+    }
+    const body = req.postDataJSON();
+    const files = body.files as { sha256: string }[];
+    const group = body.batchId ?? String(++counter).padStart(32, "0");
+    await route.fulfill({
+      status: 201,
+      json: {
+        batchId: group,
+        items: files.map((f, idx) => ({
+          imageId: `${group}${String(idx).padStart(32, "0")}`,
+          batchId: group,
+          status: "PENDING",
+          upload: {
+            contentLength: 3,
+            headers: {
+              "Content-Type": "image/jpeg",
+              "If-None-Match": "*",
+              "x-amz-checksum-sha256": Buffer.from(f.sha256, "hex").toString(
+                "base64",
+              ),
+            },
+            url: `https://storage.invalid/put/${group}/${idx}`,
+            expiresAt: "2100-01-01T00:00:00Z",
+          },
+        })),
+      },
+    });
+  });
+  await page.route("https://storage.invalid/**", (route) =>
+    route.fulfill({ status: 200, body: "" }),
+  );
+  const summary = await page.evaluate(async () => {
+    const load = (url: string) => import(/* @vite-ignore */ url);
+    const { ApiError } = await load("/src/client.ts");
+    const msg429 = new ApiError(429).message;
+    const prepared = await Promise.all(
+      Array.from({ length: 25 }, async (_, i) =>
+        window.prepareFile(
+          new File(["abc"], `img-${i}.jpg`, { type: "image/jpeg" }),
+        ),
+      ),
+    );
+    let total = 0;
+    for (let batchNum = 0; batchNum < 2; batchNum++) {
+      let groupId: string | undefined;
+      for (let chunk = 0; chunk < 2; chunk++) {
+        const res = await window.localClient.transfer(
+          prepared,
+          `batch-${batchNum}-chunk-${chunk}-key`,
+          groupId,
+          () => undefined,
+        );
+        groupId = res[0].batchId;
+        total += res.length;
+      }
+    }
+    const extra = await window.localClient.transfer(
+      prepared,
+      "batch-2-chunk-0-key",
+      undefined,
+      () => undefined,
+    );
+    total += extra.length;
+    return { msg429, total };
+  });
+  expect(summary.msg429).not.toMatch(/daily|midnight/i);
+  expect(summary.msg429).toContain("Upload request limited");
+  expect(summary.total).toBe(125);
+});
+test("httpClient bounds concurrent S3 PUTs, retries transient 429/503, and refreshes on 401", async ({
+  page,
+}) => {
+  let reserveAttempts = 0;
+  let activePuts = 0;
+  let peakPuts = 0;
+  let putFailsRemaining = 2;
+  let healthCalls = 0;
+  await page.route("https://api.invalid/**", async (route) => {
+    const req = route.request();
+    if (req.url().endsWith("/health")) {
+      healthCalls++;
+      if (healthCalls === 1) {
+        return route.fulfill({ status: 401, json: { code: "UNAUTHORIZED" } });
+      }
+      expect(req.headers().authorization).toBe("Bearer refreshed-token");
+      return route.fulfill({ json: { status: "ok", admission: "open" } });
+    }
+    reserveAttempts++;
+    if (reserveAttempts === 1) {
+      return route.fulfill({
+        status: 429,
+        headers: { "retry-after": "0.05" },
+        json: { code: "RATE_LIMITED" },
+      });
+    }
+    const files = req.postDataJSON().files as { sha256: string }[];
+    await route.fulfill({
+      status: 201,
+      json: {
+        batchId: "c".repeat(32),
+        items: files.map((f, idx) => ({
+          imageId: `${String(idx).padStart(64, "0")}`,
+          batchId: "c".repeat(32),
+          status: "PENDING",
+          upload: {
+            contentLength: 3,
+            headers: {
+              "Content-Type": "image/jpeg",
+              "If-None-Match": "*",
+              "x-amz-checksum-sha256": Buffer.from(f.sha256, "hex").toString(
+                "base64",
+              ),
+            },
+            url: `https://storage.invalid/put/${idx}`,
+            expiresAt: "2100-01-01T00:00:00Z",
+          },
+        })),
+      },
+    });
+  });
+  await page.route("https://storage.invalid/**", async (route) => {
+    activePuts++;
+    peakPuts = Math.max(peakPuts, activePuts);
+    await new Promise((r) => setTimeout(r, 40));
+    activePuts--;
+    if (putFailsRemaining > 0) {
+      putFailsRemaining--;
+      return route.fulfill({ status: 503, body: "" });
+    }
+    return route.fulfill({ status: 200, body: "" });
+  });
+
+  const result = await page.evaluate(async () => {
+    const load = (url: string) => import(/* @vite-ignore */ url);
+    const { httpClient } = await load("/src/http.ts");
+    let current = "initial-token";
+    const c = httpClient(
+      "https://api.invalid",
+      ["storage.invalid"],
+      async (force?: boolean) => {
+        if (force) current = "refreshed-token";
+        return current;
+      },
+    );
+    const health = await c.health();
+    const prepared = await Promise.all(
+      Array.from({ length: 12 }, async (_, i) =>
+        window.prepareFile(
+          new File(["abc"], `p-${i}.jpg`, { type: "image/jpeg" }),
+        ),
+      ),
+    );
+    const progresses = Array(12).fill(0);
+    const tickets = await c.transfer(
+      prepared,
+      "retry-concurrent-key-1",
+      undefined,
+      (i: number, pct: number) => {
+        progresses[i] = pct;
+      },
+    );
+    return { health, count: tickets.length, progresses };
+  });
+
+  expect(result.health.admission).toBe("open");
+  expect(result.count).toBe(12);
+  expect(result.progresses).toEqual(Array(12).fill(100));
+  expect(reserveAttempts).toBe(2);
+  expect(peakPuts).toBeGreaterThan(1);
+  expect(peakPuts).toBeLessThanOrEqual(4);
+});

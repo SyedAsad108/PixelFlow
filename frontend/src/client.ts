@@ -35,7 +35,7 @@ export class ApiError extends Error {
           409: "The job is still processing or this request conflicts with an existing upload.",
           410: "This thumbnail has expired.",
           413: "The image exceeds 25 MiB.",
-          429: "Daily upload quota reached. Try again after midnight UTC.",
+          429: "Upload request limited. Check for existing uploads before retrying.",
           503: "Uploads or a required service are currently unavailable.",
         } as Record<number, string>
       )[status] ?? "Request failed. Check your connection and try again.",
@@ -97,7 +97,7 @@ export async function collect(client: Client, failures = false) {
     const page = await client.list(failures, cursor);
     for (const job of page.items) map.set(job.imageId, job);
     cursor = page.nextCursor ?? undefined;
-    if (cursor && (seen.has(cursor) || seen.size >= 100))
+    if (cursor && (seen.has(cursor) || seen.size >= 500))
       throw Error("Could not load all pages. Refresh to try again.");
     if (cursor) seen.add(cursor);
   } while (cursor);

@@ -27,7 +27,9 @@ import { ApiError, collect } from "./client";
 import {
   authenticate,
   client,
+  ensureSession,
   live,
+  onSessionExpired,
   removeLocal,
   resume,
   signIn,
@@ -256,7 +258,10 @@ function App() {
   useEffect(() => {
     void refresh();
     function visible() {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) {
+        if (live) void ensureSession().catch(() => undefined);
+        void refresh();
+      }
     }
     const timer = setInterval(visible, busy ? (live ? 3000 : 650) : 60000);
     document.addEventListener("visibilitychange", visible);
@@ -531,9 +536,11 @@ function Session() {
     "checking",
   );
   useEffect(() => {
+    const unsubscribe = onSessionExpired(() => set("login"));
     void authenticate()
       .then((ok) => set(ok ? "ready" : "login"))
       .catch(() => set("error"));
+    return unsubscribe;
   }, []);
   if (phase === "ready") return <App />;
   return (
