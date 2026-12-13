@@ -1,22 +1,19 @@
 # PixelFlow — Event-Driven, Auto-Scaling Image Processing Platform
 
-**Phase 8C · [CloudFront deployment status and recovery](docs/phase-8c.md)**  
-AWS account verification blocked distribution creation. The private S3 site files were verified. Use the local dashboard below. The new 25 MiB limit is tested locally. The idle deployed ECS revision retains its previous 10 MiB setting.
+[![PixelFlow CI](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml)
+[Release and rollback guide](docs/releases.md) · [Measured results](docs/benchmark-results.md) · [Dashboard](docs/frontend.md) · [OpenAPI](backend/openapi.yaml) · [Progress](PROGRESS.md)
 
-**Evaluation readiness · 13 December 2026**  
-[Rubric scorecard](docs/rubric-scorecard.md) · [Evidence and gaps](docs/rubric-audit.md) · [Remediation plan](docs/remediation-plan.md) · [Architecture](docs/architecture-review.md) · [Threat model](docs/security-review.md) · [Viva practice](docs/viva-practice.md)
+Generating previews in an upload request makes users wait for decoding and resizing. A burst of uploads can also overwhelm a fixed pool. PixelFlow accepts the original in private S3 storage, buffers work in SQS and lets independent Python workers produce JPEG thumbnails. The goals are to bound processing, survive retries and measure when adding workers actually helps.
 
-**Phase 8B · Local dashboard** · [Run and test the interface](docs/frontend.md) · [Desktop](docs/evidence/phase-8b-overview.png) · [Mobile](docs/evidence/phase-8b-mobile.png) · [Browser tests](frontend/tests/)
+| Component | Verified scope |
+|---|---|
+| AWS data path | Direct S3 uploads exercised in Mumbai. The Fargate service is idle at zero. Its deployed revision has a 10 MiB limit. |
+| Browser demo | React and TypeScript process up to 25 MiB locally. Images stay in browser storage, monitoring is simulated and benchmarks come from archived runs. [Desktop](docs/evidence/phase-8b-overview.png) · [Mobile](docs/evidence/phase-8b-mobile.png) |
+| Website | AWS account verification blocked CloudFront. The private S3 origin contains 36 verified files. **No public site URL exists.** [Incident and recovery](docs/phase-8c.md) |
+| API | Ten locally tested Lambda routes with a typed contract. Authentication, hosted API and a live browser-to-AWS journey remain pending. |
+| Delivery | CI runs on main pushes, PRs to main and manual dispatch. Worker deployment is manual and disabled. OIDC provisioning, live rollout and recovery evidence remain pending. Terraform state is local. |
 
-From `frontend`, run `npm.cmd ci` and `npm.cmd run dev`, then open the displayed localhost URL. The six views use browser storage, simulated monitoring and read-only AWS benchmark results. No AWS credentials are needed.
-
-**Phase 8A · Local API verified** · [API guide](docs/backend.md) · [OpenAPI](backend/openapi.yaml) · [149 passing tests](docs/evidence/phase-8a-local.txt)
-
-The direct-upload pipeline has live AWS evidence. All ten backend routes have local tests. A live authenticated browser journey, Git-triggered deployment, rollback and independent cloud recreation remain open. Run `python scripts/audit_evidence.py` from this directory for a read-only cross-check of the historical experiments. It uses the Python standard library and requires no AWS credentials.
-
-**Phase 7 · Queue-based scaling** | [Scaling runbook](docs/autoscaling.md) · [Monitoring and viva guide](docs/observability.md) · [ECS deployment guide](docs/containers.md) · [Metadata and recovery](docs/metadata.md) · [Project brief](PROJECT_SPEC.md) · [Progress](PROGRESS.md) · [Worker guide](docs/worker.md)
-
-PixelFlow turns an S3 upload into a JPEG thumbnail asynchronously. A Python worker runs locally or in ECS Fargate in Mumbai, consumes SQS notifications, and records job state in DynamoDB. SQS buffers pending work when no consumer is running. An expired claim allows a replacement worker to recover unfinished jobs.
+[Architecture review](docs/architecture-review.md) · [Threat model](docs/security-review.md) · [Original evaluation audit](docs/rubric-audit.md) · [Viva practice](docs/viva-practice.md)
 
 **Compute and temporary monitoring are off by default.** Use the [scaling runbook](docs/autoscaling.md) to select a supervised mode. Automatic mode scales from one to five workers. Fixed modes use one or five workers. Keep local consumers off during cloud demonstrations.
 
@@ -28,7 +25,7 @@ PixelFlow turns an S3 upload into a JPEG thumbnail asynchronously. A Python work
 | 2. Container on Fargate polls SQS and writes S3 thumbnails | [Worker](worker/worker.py) · [Downloaded and checked 102 thumbnails](docs/evidence/phase-5-live.txt) |
 | 3. ECS scales using SQS `ApproximateNumberOfMessagesVisible` | Verified twice, 1 → 5 → 1. [Alarm](terraform/cloudwatch.tf) · [Scaling policies](terraform/autoscaling.tf) · [Measurements](docs/benchmark-results.md) |
 | 4. Metadata in DynamoDB | [State transitions](worker/database.py) · [Sample batch](docs/evidence/phase-4-batch.json) |
-| 5. Terraform provisioning and CI worker deployment | [Terraform](terraform/) manages infrastructure. **CI deployment remains outstanding for Phase 9.** The current image was published from the local workspace. |
+| 5. Terraform provisioning and CI worker deployment | [Terraform](terraform/) manages infrastructure. [CI](.github/workflows/ci.yml) checks releases. [CD](.github/workflows/deploy.yml) is implemented and awaits a live demonstration. The deployed image was published locally. |
 
 [Compare the measured scaling runs](docs/evidence/phase-7/index.html) or [view the Phase 6 CloudWatch demonstration](docs/evidence/phase-6-charts/index.html). Both reports work offline.
 
@@ -62,18 +59,18 @@ Read the [infrastructure runbook](docs/infrastructure.md) for private state, cos
 
 ## Run locally in PowerShell
 
-Start in the `pixelflow` repository. The prepared workspace already has a Python 3.12 virtual environment. On a fresh checkout with Python 3.12 installed, create it first.
+Use Python 3.12, Git and PowerShell 7. Node 24 with npm is required for the UI, Docker with Linux containers for image checks, and Terraform 1.15.5 for the tested infrastructure commands. AWS CLI v2 and a verified profile are needed only for live operations. Start at the repository root.
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev.lock
 ```
 
 Run the tests and try one valid and one deliberately damaged file. A new directory per run keeps previous results intact.
 
 ```powershell
 $python = '.\.venv\Scripts\python.exe'
-& $python -m pytest tests/unit -q
+& $python -m pytest tests/unit tests/api -W error -q
 $demo = "samples/run-$([guid]::NewGuid())"
 & $python load-testing/generate_images.py --output "$demo/valid" --count 9
 & $python load-testing/generate_corrupted.py --output "$demo/corrupt"
@@ -84,6 +81,56 @@ Test-Path "$demo/rejected.jpg"
 ```
 
 The first invocation prints JSON and creates a **300 × 225** JPEG from an **800 × 600** JPEG. The second prints `INVALID_IMAGE` on stderr, returns **1** and leaves `Test-Path` at **False**. An existing output file or invalid configuration returns **2**. Use [the testing guide](docs/testing.md) for individual tests, troubleshooting and evidence capture.
+
+## Dashboard and local API
+
+```powershell
+& $python scripts/package_api.py
+& $python -m pytest -q tests/api
+Set-Location frontend
+npm.cmd ci
+npm.cmd run lint
+npm.cmd run build
+npm.cmd test
+npm.cmd run dev
+```
+
+Open the printed localhost URL. The Playwright tests default to installed Chrome. For the bundled browser, run `npx.cmd playwright install chromium` and set `$env:PIXELFLOW_BROWSER='chromium'` before testing. Use Ctrl+C and return to the repository root. The local API tests invoke Lambda with gateway events. See the [API guide](docs/backend.md) for reservations, owner checks, presigned transfers and pagination. Regenerate types with `npm.cmd run types` under frontend.
+
+## Container and CI/CD
+
+```powershell
+docker build --platform linux/amd64 --provenance=false -t pixelflow-worker:local worker
+docker run --rm --network none --read-only --cap-drop=ALL pixelflow-worker:local --help
+& $python scripts/check_image.py (git rev-parse HEAD)
+```
+
+The last command scans a commit-labelled build. Run it on a clean checkout. The [worker guide](docs/worker.md) describes a real queue consumer, which requires authorized AWS access. CI runs Ruff, mypy, pytest, API packaging, ESLint, TypeScript, Vite, Playwright, all Terraform roots and Trivy. An authorized main release uses short-lived OIDC credentials, an immutable SHA tag and an ECS digest. [Release controls and failure rehearsal](docs/releases.md) explain exactly what to show and which actions remain disabled.
+
+## Infrastructure and safe cleanup
+
+After packaging the API and building the UI, use a **fresh checkout for offline validation** with no live state or credentials. The API shares the main root. These tests use mocked providers.
+
+```powershell
+foreach ($root in 'terraform','infra/site','infra/state') {
+  terraform "-chdir=$root" fmt -recursive -check
+  terraform "-chdir=$root" init -backend=false -input=false -lockfile=readonly
+  terraform "-chdir=$root" validate
+  terraform "-chdir=$root" test
+}
+```
+
+For the existing environment, use its original machine and verified private state. Stop if the state is missing. In `terraform`, dot-source `./session.ps1` with `-ProfileName` and `-ExpectedAccount` as described in the [runbook](docs/infrastructure.md). Supply budget email and other reviewed inputs privately, run `terraform plan -out=$planPath`, then inspect `terraform show $planPath`. Only after explicit approval of that exact plan may an operator run `terraform apply $planPath`. A new account requires ECR bootstrap and publication of a reviewed image before resolving the worker tag. State bootstrap is a separate proposal. Never use empty state for an existing deployment.
+
+Return supervised workers to zero, remove temporary monitoring and delete only the test prefix after collecting proof and obtaining cleanup approval. Check retained log groups, ECR images, task revisions, queues, objects, table data and the separate private site before any approved teardown. Never delete state to clean up. The [historical cost model](docs/containers.md) estimates about USD 0.018 per worker-hour with IPv4 before credits, plus logs, storage and requests. The USD 5 budget alerts at 80% and 100% and cannot stop spending.
+
+## What the measurements show
+
+On identical 1,000-image bursts, one ready worker took **234.16 s**, automatic 1–5 took **194.41 s**, and five ready workers took **47.93 s**. The automatic run spent most of the burst waiting for scale-out. One trial per mode, synthetic JPEGs, 25 upload threads and no artificial delay limit generalization. The fixed-five timer excludes startup. See [method and percentiles](docs/benchmark-results.md) and [scaling settings](docs/autoscaling.md).
+
+S3 notifications may repeat. Conditional DynamoDB claims, lease renewal and deterministic output keys protect processing. The worker acknowledges only after completion. Failed attempts become visible again and the default receive limit is three. Inspect the DLQ and reconcile terminal jobs before considering controlled replay. [Recovery procedure](docs/metadata.md) · [Dashboard, alarms and log queries](docs/observability.md). Separate execution, task and release roles limit access. Buckets stay private and the worker runs without root or a writable root filesystem.
+
+Run `python scripts/audit_evidence.py` to check **7,110 unique uploads, 7,100 completions, ten failures and three replays**. The public archive replaces infrastructure identifiers, request details and workstation paths. The verifier pins the public manifest. Earlier audit reports record the pre-redaction signature. Timings, workload keys and result counts are preserved.
 
 ## What happens to the pixels
 
@@ -128,7 +175,7 @@ The example uses the default valid dataset created by `python load-testing/gener
 | `thumbnailFormat`, `thumbnailWidth`, `thumbnailHeight`, `thumbnailSize` | Actual JPEG dimensions after rotation and resizing, encoded bytes |
 | `processingTimeMs` | Whole milliseconds from function entry through JPEG encoding, using a monotonic clock. Excludes disk, network and queue time. Can be zero for tiny inputs. |
 
-## Configuration
+## Configuration for local processing
 
 Pass `ImageConfig(...)` as the second argument for explicit settings, or set process environment variables. [The example](.env.example) lists defaults. No dotenv loader is needed.
 
@@ -167,5 +214,7 @@ With the other defaults this produces 160 × 120. Use the same demo variables an
 | [terraform/](terraform/) | Private S3 buckets, SQS jobs and DLQ, policies, routing, DynamoDB, budget, outputs and mock tests |
 | [tests/integration/](tests/integration/) | Separate opt-in AWS checks for routing and worker behavior |
 | [docs/](docs/) | Verification instructions and local test evidence |
+
+[Infrastructure roots](infra/) include the independent site and state proposals. [Scripts](scripts/) package the API, audit results, scan images and release the worker. [GitHub workflows](.github/workflows/) define automation.
 
 Git ignores generated samples, Python environments, private variables, state and plans. See [progress](PROGRESS.md) for verified results and remaining work.

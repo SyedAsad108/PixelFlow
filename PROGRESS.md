@@ -1,6 +1,13 @@
 # PixelFlow progress
 
-**13 December 2026 · Phase 8C in progress · CloudFront account verification required · ECS idle**
+## 13 December 2026 · Phase 9 publication and CI/CD
+
+[Public repository](https://github.com/SyedAsad108/PixelFlow) · [main CI status](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml) · [Release runbook](docs/releases.md)
+
+- Prepared main for publication from the audited local workspace in logical commits. Public evidence uses a new redacted manifest. Original evidence is retained privately. Infrastructure IDs and local account details are excluded.
+- Local checks passed for 167 Python tests including 15 release checks, 11 Playwright tests, 25 main/API, two site and one state Terraform tests. Actionlint, Ruff, mypy, ESLint, API packaging, frontend build and archive verification passed. The local worker scan found zero Critical, zero High, five Medium and one Low finding.
+- GitHub release activation stays off. Read-only inspection confirmed zero running workers, revision 2, no container probe and a 10 MiB cap. The Terraform bootstrap now matches 10 MiB. The earlier 25 MiB proposal remains local. A future release adds a probe if absent and verifies the actual running digest. No AWS apply, deployment, capacity change or CloudFront retry in this phase.
+- Open evidence includes hosted CI results, authorized live OIDC deployment and verified rollback. CloudFront account verification is still pending.
 
 ## 13 December 2026 · Phase 8C
 
@@ -178,4 +185,3 @@ These timings include local testing work. They are not pipeline benchmarks. No A
 - Process still images only. Preserve stored source dimensions, orient the thumbnail, composite onto white and omit input EXIF.
 - Keep all storage and network concerns outside the processor. File outputs use exclusive creation.
 - No known failing Phase 1 tests. Fixtures are synthetic and cannot establish real-photo throughput or distributed reliability.
-
