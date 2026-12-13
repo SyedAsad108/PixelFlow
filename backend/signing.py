@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 
 from worker.storage_service import image_id, thumbnail_key
 
-from .contracts import Problem, iso, require
+from .contracts import LIMIT, Problem, iso, require
 
 
 class Transfers:
@@ -30,6 +30,9 @@ class Transfers:
             409,
             "OBJECT_MISMATCH",
         )
+        # A replay can read a row saved under an older policy. Never sign it blindly.
+        size = job["originalSize"]
+        require(1 <= size <= LIMIT and size == int(size), 413, "BYTE_LIMIT")
         checksum = base64.b64encode(bytes.fromhex(job["checksum"])).decode()
         headers = {
             "Content-Type": job["contentType"],

@@ -198,7 +198,12 @@ class Worker:
         return True
 
     def run(self, stop: Event, *, once: bool = False, drain: bool = False) -> int:
-        log("worker_started", demoDelaySeconds=self.delay)
+        log(
+            "worker_started",
+            demoDelaySeconds=self.delay,
+            maxImageBytes=self.config.max_image_bytes,
+            maxImagePixels=self.config.max_image_pixels,
+        )
         try:
             return self._consume(stop, once=once, drain=drain)
         finally:

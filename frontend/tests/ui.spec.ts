@@ -12,6 +12,30 @@ const broken = {
   mimeType: "image/jpeg",
   buffer: Buffer.from("broken"),
 };
+for (const size of [26214399, 26214400]) {
+  test(`browser decodes and thumbnails a ${size}-byte JPEG`, async ({
+    page,
+  }) => {
+    await visit(page, "upload");
+    // Construct the file in Chromium to avoid base64 transport limits.
+    await page.locator(".drop").evaluate(async (target, length) => {
+      const blob = await (await fetch("/samples/alpine.jpg")).blob();
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File([blob, new Uint8Array(length - blob.size)], "accepted.jpg", {
+          type: "image/jpeg",
+        }),
+      );
+      target.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, dataTransfer: transfer }),
+      );
+    }, size);
+    await page.getByRole("button", { name: "Upload 1 image" }).click();
+    await page.getByRole("link", { name: "View batch" }).click();
+    await page.getByRole("button", { name: /accepted/ }).click();
+    await expect(page.getByRole("dialog").getByText("300 × 200")).toBeVisible();
+  });
+}
 async function visit(page: Page, slug = "overview") {
   await page.goto("/#" + slug);
   await expect(page.locator("main h1")).toBeVisible();

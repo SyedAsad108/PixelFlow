@@ -17,7 +17,8 @@ import os
 from worker.health import Liveness, check
 from worker.config import ImageConfig
 assert os.getuid() == os.getgid() == 10001
-assert ImageConfig.from_env().max_image_bytes == 10485760
+config = ImageConfig.from_env()
+assert (config.max_image_bytes, config.max_image_pixels) == (26214400, 16000000)
 h = Liveness()
 h.start()
 assert check()
@@ -82,7 +83,9 @@ def check(sha):
             "--read-only",
             "--cap-drop=ALL",
             "-e",
-            "MAX_IMAGE_BYTES=10485760",
+            "MAX_IMAGE_BYTES=26214400",
+            "-e",
+            "MAX_IMAGE_PIXELS=16000000",
             "--entrypoint",
             "python",
             tag,
