@@ -8,27 +8,60 @@ variable "enable_worker_release" {
   }
 }
 
+# A single reviewed source revision contains three distinct reusable workflows.
+# The caller stays on main. Only the called job's identity differs by role.
+variable "release_workflow_sha" {
+  description = "Full reviewed commit containing the three role-specific reusable workflows."
+  type        = string
+  default     = ""
+  validation {
+    condition     = !var.enable_worker_release || var.release_workflow_sha == "089a02d14f71fbec2bfb19530088c92d6003fe72"
+    error_message = "Release federation requires the exact reusable workflow commit pinned by deploy.yml."
+  }
+}
+
 locals {
-  oidc_host = "token.actions.githubusercontent.com"
+  release_stages = var.enable_worker_release ? toset(["publish", "register", "deploy"]) : toset([])
+  oidc_host      = "token.actions.githubusercontent.com"
   # The repository's immutable subject prefix comes from actions/oidc/customization/sub.
   release_subject = "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production"
   ecs_prefix      = "arn:aws:ecs:${var.aws_region}:${var.expected_account_id}"
   revisions       = "${local.ecs_prefix}:task-definition/${local.worker_name}:*"
-  release_policy = {
-    Version = "2012-10-17"
-    Statement = [
+  # Avoid pulling ECS, queues or the bootstrap revision into the IAM-only plan.
+  release_service = "${local.ecs_prefix}:service/${local.prefix}/${local.worker_name}"
+  release_ecr     = "arn:aws:ecr:${var.aws_region}:${var.expected_account_id}:repository/${local.worker_name}"
+  release_roles   = [for suffix in ["execution", "task"] : "arn:aws:iam::${var.expected_account_id}:role/${local.worker_name}-${suffix}"]
+  # Registration and rollout independently verify the approved tag and the current service.
+  release_reads = [
+    {
+      Sid      = "CheckManifest", Effect = "Allow", Action = "ecr:BatchGetImage"
+      Resource = local.release_ecr
+    },
+    {
+      Sid       = "ReadCurrentRevision", Effect = "Allow", Action = "ecs:DescribeTaskDefinition", Resource = "*"
+      Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } }
+    },
+    {
+      Sid = "ReadWorker", Effect = "Allow", Action = "ecs:DescribeServices", Resource = local.release_service
+    }
+  ]
+
+  # IAM enforces these grants even when the caller supplies no session policy.
+  release_statements = {
+    publish = [
       {
-        Sid       = "RegionalAPIsWithoutResourceScope", Effect = "Allow", Resource = "*"
-        Action    = ["ecr:GetAuthorizationToken", "ecs:DescribeTaskDefinition"]
+        Sid       = "RegistryLogin", Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*"
         Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } }
       },
       {
-        Sid = "PublishWorker", Effect = "Allow", Resource = aws_ecr_repository.worker.arn
+        Sid = "PublishWorker", Effect = "Allow", Resource = local.release_ecr
         Action = [
           "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories"
         ]
-      },
+      }
+    ]
+    register = concat(local.release_reads, [
       {
         Sid       = "RegisterWorker", Effect = "Allow", Action = "ecs:RegisterTaskDefinition", Resource = local.revisions
         Condition = { BoolIfExists = { "ecs:privileged" = "false" } }
@@ -39,22 +72,21 @@ locals {
       },
       {
         Sid       = "PassWorkerRoles", Effect = "Allow", Action = "iam:PassRole"
-        Resource  = [aws_iam_role.execution.arn, aws_iam_role.task.arn]
+        Resource  = local.release_roles
         Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
-      },
+      }
+    ])
+    deploy = concat(local.release_reads, [
       {
-        Sid = "UpdateWorker", Effect = "Allow", Action = "ecs:UpdateService", Resource = aws_ecs_service.worker.id
+        Sid = "UpdateWorker", Effect = "Allow", Action = "ecs:UpdateService", Resource = local.release_service
         Condition = {
           ArnLike      = { "ecs:task-definition" = local.revisions }
           BoolIfExists = { "ecs:enable-execute-command" = "false" }
         }
       },
       {
-        Sid = "ReadWorker", Effect = "Allow", Action = "ecs:DescribeServices", Resource = aws_ecs_service.worker.id
-      },
-      {
         Sid       = "ListClusterTasks", Effect = "Allow", Action = "ecs:ListTasks", Resource = "*"
-        Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.worker.arn } }
+        Condition = { ArnEquals = { "ecs:cluster" = "${local.ecs_prefix}:cluster/${local.prefix}" } }
       },
       {
         Sid      = "VerifyTasks", Effect = "Allow", Action = "ecs:DescribeTasks"
@@ -64,7 +96,7 @@ locals {
         Sid      = "RuntimeLimits", Effect = "Allow", Action = "logs:GetLogEvents"
         Resource = "arn:aws:logs:${var.aws_region}:${var.expected_account_id}:log-group:/ecs/${local.worker_name}:log-stream:ecs/worker/*"
       }
-    ]
+    ])
   }
 }
 
@@ -75,8 +107,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 resource "aws_iam_role" "release" {
-  count = var.enable_worker_release ? 1 : 0
-  name  = "${local.worker_name}-release"
+  for_each = local.release_stages
+  name     = "${local.worker_name}-${each.key}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -85,6 +117,7 @@ resource "aws_iam_role" "release" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
+          "${local.oidc_host}:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${each.key}.yml@${var.release_workflow_sha}"
           "${local.oidc_host}:aud"                 = "sts.amazonaws.com"
           "${local.oidc_host}:sub"                 = local.release_subject
           "${local.oidc_host}:ref"                 = "refs/heads/main"
@@ -98,8 +131,11 @@ resource "aws_iam_role" "release" {
 }
 
 resource "aws_iam_role_policy" "release" {
-  count  = var.enable_worker_release ? 1 : 0
-  role   = aws_iam_role.release[0].name
-  name   = "publish-and-roll-worker"
-  policy = jsonencode(local.release_policy)
+  for_each = local.release_stages
+  role     = aws_iam_role.release[each.key].name
+  name     = "${each.key}-worker"
+  policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = local.release_statements[each.key]
+  })
 }

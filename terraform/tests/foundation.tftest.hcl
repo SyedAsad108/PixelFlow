@@ -393,28 +393,122 @@ run "api_opt_in" {
 run "release_off" {
   command = plan
   assert {
-    condition     = length(aws_iam_role.release) == 0 && length(aws_iam_openid_connect_provider.github) == 0
+    condition     = length(aws_iam_role.release) == 0 && length(aws_iam_role_policy.release) == 0 && length(aws_iam_openid_connect_provider.github) == 0
     error_message = "A normal plan must leave GitHub access off."
   }
+}
+
+run "preserve_legacy_bootstrap" {
+  assert {
+    condition = (
+      local.bootstrap_environment.MAX_IMAGE_BYTES == "10485760" &&
+      !can(local.bootstrap_environment.ENABLE_LIVENESS) &&
+      aws_ecs_task_definition.worker.skip_destroy
+    )
+    error_message = "Keep the original phase7 rollback configuration intact."
+  }
+}
+
+run "commit_image_probe" {
+  variables {
+    worker_image_tag = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    enable_liveness  = true
+  }
+  assert {
+    condition = (
+      local.bootstrap_environment.MAX_IMAGE_BYTES == "26214400" &&
+      local.bootstrap_environment.MAX_IMAGE_PIXELS == "16000000" &&
+      local.bootstrap_environment.ENABLE_LIVENESS == "true" &&
+      jsondecode(aws_ecs_task_definition.worker.container_definitions)[0].healthCheck == {
+        command = ["CMD", "python", "-m", "worker.health"], interval = 30, timeout = 5, retries = 3, startPeriod = 60
+      }
+    )
+    error_message = "Require the live probe and correct limits for commit images."
+  }
+}
+
+run "legacy_has_no_probe" {
+  command = plan
+  variables { enable_liveness = true }
+  expect_failures = [var.enable_liveness]
+}
+
+run "release_requires_workflow_pin" {
+  command = plan
+  variables {
+    enable_worker_release = true
+  }
+  expect_failures = [var.release_workflow_sha]
+}
+
+run "reject_mutable_workflow_ref" {
+  command = plan
+  variables {
+    enable_worker_release = true
+    release_workflow_sha  = "refs/heads/main"
+  }
+  expect_failures = [var.release_workflow_sha]
+}
+
+run "reject_different_workflow_commit" {
+  command = plan
+  variables {
+    enable_worker_release = true
+    release_workflow_sha  = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+  expect_failures = [var.release_workflow_sha]
 }
 
 run "release_scope" {
   variables {
     enable_worker_release = true
+    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
   }
   assert {
     condition = (
-      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"] == "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production" &&
-      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:aud"] == "sts.amazonaws.com" &&
-      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:ref"] == "refs/heads/main" &&
-      jsondecode(aws_iam_role.release[0].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:environment"] == "worker-production" &&
-      local.release_policy.Statement[4].Condition.StringEquals["iam:PassedToService"] == "ecs-tasks.amazonaws.com" &&
-      local.release_policy.Statement[4].Action == "iam:PassRole" &&
-      length(local.release_policy.Statement[4].Resource) == 2 &&
-      local.release_policy.Statement[1].Resource == aws_ecr_repository.worker.arn &&
-      local.release_policy.Statement[4].Resource == [aws_iam_role.execution.arn, aws_iam_role.task.arn] &&
-      local.release_policy.Statement[5].Resource == aws_ecs_service.worker.id &&
-      local.release_policy.Statement[5].Condition.ArnLike["ecs:task-definition"] == "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:*" &&
+      length(aws_iam_openid_connect_provider.github) == 1 &&
+      length(aws_iam_role.release) == 3 && length(aws_iam_role_policy.release) == 3 &&
+      alltrue([for stage in ["publish", "register", "deploy"] :
+        aws_iam_role.release[stage].name == "pixelflow-dev-worker-${stage}" &&
+        aws_iam_role_policy.release[stage].role == aws_iam_role.release[stage].name &&
+        jsondecode(aws_iam_role.release[stage].assume_role_policy).Statement == [{
+          Action    = "sts:AssumeRoleWithWebIdentity"
+          Effect    = "Allow"
+          Principal = { Federated = aws_iam_openid_connect_provider.github[0].arn }
+          Condition = { StringEquals = {
+            "token.actions.githubusercontent.com:sub"                 = "repo:SyedAsad108@181968760/PixelFlow@1494242301:environment:worker-production"
+            "token.actions.githubusercontent.com:aud"                 = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:ref"                 = "refs/heads/main"
+            "token.actions.githubusercontent.com:environment"         = "worker-production"
+            "token.actions.githubusercontent.com:repository_id"       = "1494242301"
+            "token.actions.githubusercontent.com:repository_owner_id" = "181968760"
+            "token.actions.githubusercontent.com:job_workflow_ref"    = "SyedAsad108/PixelFlow/.github/workflows/worker-${stage}.yml@089a02d14f71fbec2bfb19530088c92d6003fe72"
+          } }
+        }]
+      ])
+    )
+    error_message = "Each role needs its own exact pinned reusable job plus all repository, environment and ref conditions."
+  }
+
+  # Inspect the actual role grants with no session policy supplied.
+  assert {
+    condition = alltrue([for stage, actions in {
+      publish  = ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage", "ecr:DescribeRepositories"]
+      register = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:RegisterTaskDefinition", "ecs:TagResource", "iam:PassRole"]
+      deploy   = ["ecr:BatchGetImage", "ecs:DescribeTaskDefinition", "ecs:DescribeServices", "ecs:UpdateService", "ecs:ListTasks", "ecs:DescribeTasks", "logs:GetLogEvents"]
+    } : toset(flatten([for statement in jsondecode(aws_iam_role_policy.release[stage].policy).Statement : statement.Action])) == toset(actions)])
+    error_message = "Base role permissions escaped their stage, changed or gained role chaining."
+  }
+  assert {
+    condition = (
+      local.release_statements.publish[1].Resource == "arn:aws:ecr:ap-south-1:123456789012:repository/${aws_ecr_repository.worker.name}" &&
+      local.release_statements.register[3].Resource == local.revisions &&
+      local.release_statements.register[4].Condition.StringEquals["ecs:CreateAction"] == "RegisterTaskDefinition" &&
+      local.release_statements.register[5].Condition.StringEquals["iam:PassedToService"] == "ecs-tasks.amazonaws.com" &&
+      local.release_statements.register[5].Resource == [for role in [aws_iam_role.execution.name, aws_iam_role.task.name] : "arn:aws:iam::123456789012:role/${role}"] &&
+      local.release_statements.deploy[3].Resource == "arn:aws:ecs:ap-south-1:123456789012:service/${aws_ecs_cluster.worker.name}/${aws_ecs_service.worker.name}" &&
+      local.release_statements.deploy[3].Condition.ArnLike["ecs:task-definition"] == "arn:aws:ecs:ap-south-1:123456789012:task-definition/pixelflow-dev-worker:*" &&
+      local.release_statements.deploy[4].Condition.ArnEquals["ecs:cluster"] == "arn:aws:ecs:ap-south-1:123456789012:cluster/${aws_ecs_cluster.worker.name}" &&
       local.worker_environment.MAX_IMAGE_BYTES == "26214400" &&
       local.worker_environment.MAX_IMAGE_PIXELS == "16000000" &&
       aws_ecs_service.worker.deployment_minimum_healthy_percent == 100 &&
@@ -429,6 +523,7 @@ run "reject_demo" {
   variables {
     environment           = "demo"
     enable_worker_release = true
+    release_workflow_sha  = "089a02d14f71fbec2bfb19530088c92d6003fe72"
   }
   expect_failures = [var.enable_worker_release]
 }

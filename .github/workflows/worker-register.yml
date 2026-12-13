@@ -1,0 +1,24 @@
+name: Worker register
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  register:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: worker-production
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f0d15737c75ce304b10fa4d04d0fff6e577093e3
+          persist-credentials: false
+      - uses: ./.github/actions/worker-operation
+        with:
+          stage: register
+          account: ${{ secrets.WORKER_ACCOUNT_ID }}
