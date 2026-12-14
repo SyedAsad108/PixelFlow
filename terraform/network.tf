@@ -117,11 +117,12 @@ resource "aws_security_group" "worker" {
   vpc_id      = aws_vpc.worker.id
   ingress     = []
   egress {
-    description = "HTTPS outbound"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = [local.isolated_network ? aws_vpc.worker.cidr_block : "0.0.0.0/0"]
+    description     = "HTTPS outbound to VPC endpoints and AWS Gateway prefix lists"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    cidr_blocks     = [local.isolated_network ? aws_vpc.worker.cidr_block : "0.0.0.0/0"]
+    prefix_list_ids = local.isolated_network ? compact([for ep in aws_vpc_endpoint.gateway : ep.prefix_list_id]) : []
   }
   tags = { Name = "${local.prefix}-worker" }
 }
