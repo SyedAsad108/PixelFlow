@@ -73,7 +73,7 @@ resource "aws_appautoscaling_policy" "wake" {
   scalable_dimension = aws_appautoscaling_target.worker.scalable_dimension
   service_namespace  = aws_appautoscaling_target.worker.service_namespace
   step_scaling_policy_configuration {
-    adjustment_type         = "ChangeInCapacity"
+    adjustment_type         = "ExactCapacity"
     metric_aggregation_type = "Maximum"
     cooldown                = 30
     step_adjustment {

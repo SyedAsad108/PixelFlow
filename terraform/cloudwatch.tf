@@ -182,7 +182,7 @@ resource "aws_cloudwatch_metric_alarm" "backlog_per_worker" {
   }
 }
 
-# Wake ECS from zero capacity safely without conflicting with queue-out (only triggers when running == 0).
+# Wake ECS from zero capacity using SQS directly (ContainerInsights RunningTaskCount stops emitting at 0 tasks).
 resource "aws_cloudwatch_metric_alarm" "wake_zero" {
   count               = local.auto_zero ? 1 : 0
   alarm_name          = "${local.prefix}-wake-zero"
@@ -191,48 +191,14 @@ resource "aws_cloudwatch_metric_alarm" "wake_zero" {
   ok_actions          = local.alerts
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 1
+  period              = 60
   evaluation_periods  = 1
   datapoints_to_alarm = 1
   treat_missing_data  = "notBreaching"
-
-  metric_query {
-    id          = "wake"
-    expression  = "IF(FILL(running, 0) == 0 AND (FILL(waiting, 0) + FILL(busy, 0)) >= 1, 1, 0)"
-    return_data = true
-  }
-  metric_query {
-    id          = "waiting"
-    return_data = false
-    metric {
-      namespace   = "AWS/SQS"
-      metric_name = "ApproximateNumberOfMessagesVisible"
-      period      = 60
-      stat        = "Maximum"
-      dimensions  = { QueueName = aws_sqs_queue.jobs.name }
-    }
-  }
-  metric_query {
-    id          = "busy"
-    return_data = false
-    metric {
-      namespace   = "AWS/SQS"
-      metric_name = "ApproximateNumberOfMessagesNotVisible"
-      period      = 60
-      stat        = "Maximum"
-      dimensions  = { QueueName = aws_sqs_queue.jobs.name }
-    }
-  }
-  metric_query {
-    id          = "running"
-    return_data = false
-    metric {
-      namespace   = "ECS/ContainerInsights"
-      metric_name = "RunningTaskCount"
-      period      = 60
-      stat        = "Maximum"
-      dimensions  = { ClusterName = local.prefix, ServiceName = local.worker_name }
-    }
-  }
+  namespace           = "AWS/SQS"
+  metric_name         = "ApproximateNumberOfMessagesVisible"
+  statistic           = "Maximum"
+  dimensions          = { QueueName = aws_sqs_queue.jobs.name }
 }
 
 resource "aws_cloudwatch_metric_alarm" "idle" {
