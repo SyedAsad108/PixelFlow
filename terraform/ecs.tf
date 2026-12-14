@@ -210,8 +210,9 @@ resource "aws_ecs_service" "worker" {
 
   depends_on = [
     aws_iam_role_policy.execution, aws_iam_role_policy.task,
-    aws_route_table_association.public, aws_s3_bucket_notification.uploads,
-    aws_cloudwatch_log_metric_filter.worker
+    aws_route_table_association.public, aws_route_table_association.private,
+    aws_vpc_endpoint.gateway, aws_vpc_endpoint.interface,
+    aws_s3_bucket_notification.uploads, aws_cloudwatch_log_metric_filter.worker
   ]
 }
 
