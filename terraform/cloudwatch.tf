@@ -79,7 +79,7 @@ resource "aws_cloudwatch_query_definition" "worker" {
 
 locals {
   thresholds = {
-    backlog = { metric = "ApproximateNumberOfMessagesVisible", threshold = 51, description = "More than 50 messages waiting for a worker." }
+    backlog = { metric = "ApproximateNumberOfMessagesVisible", threshold = 20, description = "20 or more messages waiting for a worker." }
     age     = { metric = "ApproximateAgeOfOldestMessage", threshold = 120, description = "The oldest eligible message waited two minutes." }
     dlq     = { metric = "ApproximateNumberOfMessagesVisible", threshold = 1, description = "Inspect the DLQ and correlate message IDs with log events." }
     errors  = { metric = "ProcessingErrors", threshold = 2, description = "Two or more processing attempts failed in one minute." }
@@ -96,6 +96,7 @@ resource "aws_cloudwatch_metric_alarm" "health" {
   threshold           = each.value.threshold
   period              = 60
   evaluation_periods  = 1
+  datapoints_to_alarm = each.key == "backlog" ? 1 : null
   treat_missing_data  = "notBreaching"
   namespace           = each.key == "errors" ? local.namespace : "AWS/SQS"
   metric_name         = each.value.metric

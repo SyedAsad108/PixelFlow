@@ -44,7 +44,7 @@ Point out:
 4. Watch stages `1 -> 2 -> 3 -> 4` update live without page reloads:
    - `1. Upload` increments **Uploaded to S3 / Selected** strictly as presigned PUTs succeed and `POST /batches/{batchId}` commits `uploadedAt`.
    - `2. SQS Queue` shows live waiting / in-flight depth (`GET /metrics`).
-   - `3. ECS Fargate Workers` displays desired / running counts and the CloudWatch scale-out policy (`>= 51` over 60s -> `+1/+2/+4`).
+   - `3. ECS Fargate Workers` displays desired / running counts and the CloudWatch scale-out policy (`>= 20`, `1/1 × 60s` -> `+1` for `20–99`, `+2` for `100–299`, `+4` for `300+`, `30s` cooldown).
    - `4. Results` tracks genuine `COMPLETED` DynamoDB jobs and `FAILED` / `Remaining` counts until the batch reaches 100% completion.
 
 ---

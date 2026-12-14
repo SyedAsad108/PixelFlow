@@ -893,7 +893,7 @@ export function ScalingEventsCard({
       </div>
       <div className="scale-policy-note" aria-label="Autoscaling policy details">
         <div>
-          <strong>Scale-out rule:</strong> SQS visible &ge; 51 (60s Maximum) &rarr; +1 (51&ndash;200), +2 (201&ndash;500), +4 (&gt;500) · 60s cooldown
+          <strong>Scale-out rule:</strong> SQS visible &ge; 20 (1/1 &times; 60s Maximum) &rarr; +1 (20&ndash;99), +2 (100&ndash;299), +4 (&ge;300) · 30s cooldown
         </div>
         <div>
           <strong>Scale-in rule:</strong> SQS visible = 0 for 3 &times; 60s &rarr; &minus;1 task · CloudWatch SQS lag ~60&ndash;120s + ~30s Fargate pull

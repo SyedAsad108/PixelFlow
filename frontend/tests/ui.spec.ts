@@ -414,5 +414,5 @@ test("current batch metrics stay strictly separated from overall workspace total
   await expect(workspacePanel).toContainText("14");
   await expect(
     page.getByLabel("Autoscaling policy details"),
-  ).toContainText("SQS visible ≥ 51");
+  ).toContainText("SQS visible ≥ 20");
 });

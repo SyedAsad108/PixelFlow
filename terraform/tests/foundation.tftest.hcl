@@ -22,14 +22,18 @@ run "automatic_capacity" {
       aws_appautoscaling_target.worker.min_capacity == 1 &&
       aws_appautoscaling_target.worker.max_capacity == 5 &&
       aws_cloudwatch_metric_alarm.health["backlog"].metric_name == "ApproximateNumberOfMessagesVisible" &&
-      aws_cloudwatch_metric_alarm.health["backlog"].threshold == 51 &&
+      aws_cloudwatch_metric_alarm.health["backlog"].threshold == 20 &&
+      aws_cloudwatch_metric_alarm.health["backlog"].period == 60 &&
+      aws_cloudwatch_metric_alarm.health["backlog"].evaluation_periods == 1 &&
+      aws_cloudwatch_metric_alarm.health["backlog"].datapoints_to_alarm == 1 &&
       one(aws_cloudwatch_metric_alarm.health["backlog"].alarm_actions) == aws_appautoscaling_policy.out[0].arn &&
       one(aws_cloudwatch_metric_alarm.idle[0].alarm_actions) == aws_appautoscaling_policy.in[0].arn &&
+      one(aws_appautoscaling_policy.out[0].step_scaling_policy_configuration).cooldown == 30 &&
       one(one(aws_appautoscaling_policy.in[0].step_scaling_policy_configuration).step_adjustment).scaling_adjustment == -1 &&
-      alltrue([for depth, adjustment in { "51" = 1, "200" = 1, "201" = 2, "500" = 2, "501" = 4, "2000" = 4 } :
+      alltrue([for depth, adjustment in { "20" = 1, "99" = 1, "100" = 2, "299" = 2, "300" = 4, "2000" = 4 } :
         [for s in one(aws_appautoscaling_policy.out[0].step_scaling_policy_configuration).step_adjustment :
-          s.scaling_adjustment if tonumber(depth) - 51 >= tonumber(s.metric_interval_lower_bound) &&
-          tonumber(depth) - 51 < tonumber(coalesce(s.metric_interval_upper_bound, "1000000"))
+          s.scaling_adjustment if tonumber(depth) - 20 >= tonumber(s.metric_interval_lower_bound) &&
+          tonumber(depth) - 20 < tonumber(coalesce(s.metric_interval_upper_bound, "1000000"))
         ] == [adjustment]
       ])
     )
