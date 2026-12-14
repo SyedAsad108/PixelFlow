@@ -176,6 +176,7 @@ resource "aws_ecs_service" "worker" {
   task_definition                    = aws_ecs_task_definition.worker.arn
   desired_count                      = local.minimum
   launch_type                        = var.capacity_profile == "on_demand" ? "FARGATE" : null
+  force_new_deployment               = var.capacity_profile == "mixed_spot" ? true : null
   wait_for_steady_state              = true
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200

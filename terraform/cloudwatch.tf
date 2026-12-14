@@ -144,7 +144,7 @@ resource "aws_cloudwatch_metric_alarm" "backlog_per_worker" {
 
   metric_query {
     id          = "backlog_per_worker"
-    expression  = "(waiting + busy) / IF(running > 0, running, 1)"
+    expression  = "(FILL(waiting, 0) + FILL(busy, 0)) / IF(FILL(running, 0) > 0, FILL(running, 0), 1)"
     return_data = true
   }
   metric_query {
@@ -197,7 +197,7 @@ resource "aws_cloudwatch_metric_alarm" "wake_zero" {
 
   metric_query {
     id          = "wake"
-    expression  = "IF(running == 0 AND (waiting + busy) >= 1, 1, 0)"
+    expression  = "IF(FILL(running, 0) == 0 AND (FILL(waiting, 0) + FILL(busy, 0)) >= 1, 1, 0)"
     return_data = true
   }
   metric_query {
@@ -308,7 +308,7 @@ resource "aws_cloudwatch_metric_alarm" "pending_no_workers" {
 
   metric_query {
     id          = "stalled"
-    expression  = "IF((waiting > 0) AND (running == 0), 1, 0)"
+    expression  = "IF((FILL(waiting, 0) > 0) AND (FILL(running, 0) == 0), 1, 0)"
     return_data = true
   }
   metric_query {
