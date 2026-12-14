@@ -252,16 +252,16 @@ export function Detail({
           ))}
         </div>
       )}
+      {retryMsg && (
+        <p role="status" className="notice mt-3">
+          {retryMsg}
+        </p>
+      )}
       {failed(job) ? (
         <div className="mt-4">
           <p role="alert" className="notice red">
             {errText(job.errorCode)}
           </p>
-          {retryMsg && (
-            <p role="status" className="notice mt-3">
-              {retryMsg}
-            </p>
-          )}
           {canRetry && (
             <button
               type="button"
