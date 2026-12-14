@@ -78,7 +78,6 @@ resource "aws_appautoscaling_policy" "wake" {
     cooldown                = 30
     step_adjustment {
       metric_interval_lower_bound = 0
-      metric_interval_upper_bound = var.alarm_thresholds.backlog > 1 ? var.alarm_thresholds.backlog - 1 : null
       scaling_adjustment          = 1
     }
   }
