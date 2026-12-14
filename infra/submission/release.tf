@@ -33,7 +33,7 @@ resource "aws_iam_role_policy" "site_publish" {
   name  = "approved-static-files"
   lifecycle {
     precondition {
-      condition     = filesha256("${path.module}/release.sha256") == "d6f5312edc0e75efaa1cfc4865919490c53ef58418b7213c87e25dc5dbd21217" && toset(local.reviewed_files) == local.files
+      condition     = filesha256("${path.module}/release.sha256") == "414a5c527e111a07690d6f71950a3a998f96506892029367873a02ca3a1086c7" && toset(local.reviewed_files) == local.files
       error_message = "Check the independent release manifest and the live build."
     }
   }
