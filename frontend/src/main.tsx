@@ -306,14 +306,15 @@ function App() {
           Date.now() - lastMetrics.current.at >= 60000;
         const [catalogRes, mRes, h] = await Promise.all([
           needFailures
-            ? Promise.all([client.list(false), collect(client, true)]).then(
-                ([firstPage, failRows]) => ({
-                  rows: firstPage.items,
-                  failures: failRows,
-                  summary:
-                    firstPage.workspace ?? summarizeJobs(firstPage.items),
-                }),
-              )
+            ? Promise.all([
+                needFullGallery ? collect(client) : client.list(false).then((p) => p.items),
+                client.list(false),
+                collect(client, true),
+              ]).then(([allRows, firstPage, failRows]) => ({
+                rows: allRows,
+                failures: failRows,
+                summary: firstPage.workspace ?? summarizeJobs(allRows),
+              }))
             : needFullGallery
               ? Promise.all([client.list(false), collect(client)]).then(
                   ([firstPage, allRows]) => ({
