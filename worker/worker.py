@@ -17,12 +17,13 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from .config import ImageConfig
 from .database import JobStore, batch_id
+from .errors import classify_failure
 from .heartbeat import Heartbeat
 from .health import Liveness
 from .image_processor import ImageValidationError, process_image
 from .protection import TaskProtection
 from .queue_service import InvalidEvent, parse_uploads, receive
-from .storage_service import Storage, image_id, thumbnail_key
+from .storage_service import Storage, image_id, thumbnail_key, variant_key
 
 LOGGER = logging.getLogger("pixelflow")
 WORKER_ID = uuid4().hex[:12]
@@ -158,42 +159,105 @@ class Worker:
         start = time.monotonic()
         stage = "claim"
         claim = None
+        reused_variants = 0
         try:
             heartbeat.check()
             claim = self.jobs.claim(upload, WORKER_ID, context["attempt"])
             if claim is None:
                 log("duplicate_completed", **context)
                 return True
+            raw_corr = getattr(claim, "correlation_id", None)
+            correlation_id = raw_corr if isinstance(raw_corr, str) and raw_corr else context["messageId"]
+            context["correlationId"] = correlation_id
+            if getattr(claim, "recovered_lease", False) is True:
+                log("lease_recovered", **context)
             heartbeat.track(claim)
             stage = "download"
             data = self.storage.download(upload, self.config.max_image_bytes)
             stage = "process"
             if self.delay:
                 time.sleep(self.delay)
-            result = process_image(data, self.config)
+            raw_transform = getattr(claim, "transform", None)
+            custom_transform = raw_transform if isinstance(raw_transform, dict) else None
+            result = process_image(data, self.config, transform=custom_transform)
             stage = "ownership"
             heartbeat.check()
             self.jobs.renew(claim)
             stage = "upload"
-            self.storage.upload(output, result.thumbnail)
+            metadata_to_save = dict(result.metadata)
+            primary_key = output
+            if custom_transform and result.variants:
+                variants_meta = {}
+                primary_variant = next(
+                    (v for v in result.variants if v.format == "JPEG" and v.max_edge == 300),
+                    result.variants[0],
+                )
+                for variant in result.variants:
+                    v_key = variant_key(
+                        upload.key, variant.variant_id, variant.extension, legacy_primary=False
+                    )
+                    reused = self.storage.upload_variant(v_key, variant.bytes_data, variant.content_type)
+                    if reused:
+                        reused_variants += 1
+                        log("variant_reused", **context, variantId=variant.variant_id)
+                    if variant.variant_id == primary_variant.variant_id:
+                        primary_key = v_key
+                    variants_meta[variant.variant_id] = {
+                        "variantId": variant.variant_id,
+                        "bucket": self.storage.target,
+                        "key": v_key,
+                        "format": variant.format,
+                        "contentType": variant.content_type,
+                        "maxEdge": variant.max_edge,
+                        "width": variant.width,
+                        "height": variant.height,
+                        "size": len(variant.bytes_data),
+                        "sha256": variant.sha256,
+                    }
+                metadata_to_save["variants"] = variants_meta
+            else:
+                self.storage.upload(output, result.thumbnail)
+            context["thumbnailKey"] = primary_key
             stage = "completion"
             heartbeat.track(None)
             heartbeat.check()
-            self.jobs.complete(claim, upload, result.metadata)
+            self.jobs.complete(claim, upload, metadata_to_save, thumbnail_key_override=primary_key)
         except Exception as exc:
             heartbeat.track(None)
+            code = error_code(exc)
+            failure_type = classify_failure(code)
+            if stage == "claim" and code == "ConditionalCheckFailedException":
+                log("lease_conflict", logging.WARNING, **context, error=code)
             if claim:
                 try:
-                    self.jobs.retry(claim, stage, error_code(exc))
+                    self.jobs.retry(claim, stage, code, failure_type=failure_type)
                 except Exception as retry_error:
                     log("retry_update_failed", logging.ERROR, **context, error=error_code(retry_error))
-            log("record_failed", logging.ERROR, **context, stage=stage, error=error_code(exc))
+            log(
+                "record_failed",
+                logging.ERROR,
+                **context,
+                stage=stage,
+                error=code,
+                failureType=failure_type,
+            )
             return False
+        summary = {
+            "inputBytes": result.metadata.get("originalSize", 0),
+            "outputBytes": result.metadata.get("thumbnailSize", 0),
+            "savedBytes": max(
+                0,
+                int(result.metadata.get("originalSize", 0)) - int(result.metadata.get("thumbnailSize", 0)),
+            ),
+            **result.metadata,
+        }
         log(
             "thumbnail_written",
             **context,
+            variantCount=len(result.variants) or 1,
+            reusedVariants=reused_variants,
             elapsedMs=round((time.monotonic() - start) * 1000),
-            **result.metadata,
+            **summary,
         )
         return True
 

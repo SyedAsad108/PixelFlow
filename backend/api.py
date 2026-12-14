@@ -14,6 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from .contracts import (
     BATCH,
     IMAGE,
+    VARIANT,
     Cursors,
     Problem,
     actor,
@@ -22,6 +23,7 @@ from .contracts import (
     require,
     validate_confirm,
     validate_files,
+    validate_transform,
 )
 from .jobs import Jobs
 from .monitoring import Monitoring
@@ -30,12 +32,22 @@ from .signing import Transfers
 SINGLE = {"POST /images/upload-url", "POST /uploads"}
 UPLOADS = SINGLE | {"POST /uploads/batch"}
 LISTS = {"GET /images", "GET /failures"}
-DETAIL = {"GET /images/{imageId}", "GET /images/{imageId}/thumbnail"}
+DETAIL = {
+    "GET /images/{imageId}",
+    "GET /images/{imageId}/thumbnail",
+    "GET /images/{imageId}/variants/{variantId}",
+}
 ROUTES = (
     UPLOADS
     | LISTS
     | DETAIL
-    | {"GET /health", "GET /metrics", "GET /batches/{batchId}", "POST /batches/{batchId}"}
+    | {
+        "GET /health",
+        "GET /metrics",
+        "GET /batches/{batchId}",
+        "POST /batches/{batchId}",
+        "POST /failures/{imageId}/retry",
+    }
 )
 LOG = logging.getLogger("pixelflow.api")
 
@@ -63,11 +75,23 @@ def response(status, body, retry_after=None):
 
 
 class Api:
-    def __init__(self, jobs, transfers, monitoring, issuer, audience, admission=False, clock=time.time):
+    def __init__(
+        self,
+        jobs,
+        transfers,
+        monitoring,
+        issuer,
+        audience,
+        admission=False,
+        clock=time.time,
+        sqs=None,
+        queue_url="",
+    ):
         if not issuer or not audience:
             raise ValueError("Authorizer settings required")
         self.jobs, self.transfers, self.monitoring = jobs, transfers, monitoring
         self.issuer, self.audience, self.admission, self.clock = issuer, audience, admission, clock
+        self.sqs, self.queue_url = sqs, queue_url
 
     def ready(self):
         if not self.admission:
@@ -83,19 +107,25 @@ class Api:
         require(event.get("version") == "2.0" and route in ROUTES, 404, "NOT_FOUND")
         scope = "pixelflow/metrics" if route == "GET /metrics" else "pixelflow/images"
         owner = actor(event, self.issuer, self.audience, now, scope)
-        if route == "GET /metrics" and os.getenv("OPERATOR_GROUP"):
+        if route in {"GET /metrics", "POST /failures/{imageId}/retry"} and os.getenv("OPERATOR_GROUP"):
             groups = event["requestContext"]["authorizer"]["jwt"]["claims"].get("cognito:groups", [])
             if isinstance(groups, str):
                 groups = [g.strip() for g in groups.strip("[]").split(",")]
             require(isinstance(groups, list) and os.environ["OPERATOR_GROUP"] in groups, 403, "FORBIDDEN")
         params = event.get("queryStringParameters") or {}
-        require(isinstance(params, dict) and (not params or route in LISTS))
+        require(
+            isinstance(params, dict)
+            and (not params or route in LISTS or route == "GET /images/{imageId}/thumbnail")
+        )
         if route in UPLOADS:
             request_id, data = parse_body(event)
             batch = route == "POST /uploads/batch"
             files = validate_files(data, batch)
+            transform = validate_transform(data)
             require(self.ready() == "open", 503, "UPLOADS_PAUSED")
-            rows, created = self.jobs.reserve(owner, request_id, files, data.get("batchId"), now)
+            rows, created = self.jobs.reserve(
+                owner, request_id, files, data.get("batchId"), now, transform=transform
+            )
             signed = [self.transfers.upload(row, self.clock()) for row in rows]
             payload = {"batchId": rows[0]["batchId"], "items": signed} if batch else signed[0]
             return response(201 if created else 200, payload)
@@ -105,6 +135,12 @@ class Api:
             group = (event.get("pathParameters") or {}).get("batchId")
             require(isinstance(group, str) and BATCH.fullmatch(group), 404, "NOT_FOUND")
             return response(200, self.jobs.confirm(owner, group, uploaded_ids, failed_ids, now))
+        if route == "POST /failures/{imageId}/retry":
+            if event.get("body"):
+                parse_body(event, require_key=False)
+            identity = (event.get("pathParameters") or {}).get("imageId")
+            require(isinstance(identity, str) and IMAGE.fullmatch(identity), 404, "NOT_FOUND")
+            return response(202, self.jobs.manual_retry(owner, identity, self.sqs, self.queue_url, now))
         require(not event.get("body"))
         if route in LISTS:
             return response(200, self.jobs.gallery(owner, route.split()[1], params, now))
@@ -118,7 +154,19 @@ class Api:
             require(isinstance(identity, str) and IMAGE.fullmatch(identity), 404, "NOT_FOUND")
             job = self.jobs.owned(owner, identity)
             if route.endswith("/thumbnail"):
-                return response(200, self.transfers.download(job, now))
+                require(set(params) <= {"variant"})
+                variant_id = params.get("variant")
+                if variant_id is not None:
+                    require(
+                        isinstance(variant_id, str) and bool(VARIANT.fullmatch(variant_id)),
+                        400,
+                        "INVALID_VARIANT",
+                    )
+                return response(200, self.transfers.download(job, now, variant_id=variant_id))
+            if route == "GET /images/{imageId}/variants/{variantId}":
+                variant_id = path.get("variantId")
+                require(isinstance(variant_id, str) and bool(VARIANT.fullmatch(variant_id)), 404, "NOT_FOUND")
+                return response(200, self.transfers.download(job, now, variant_id=variant_id))
             return response(200, public_job(job, now))
         group = path.get("batchId")
         require(isinstance(group, str) and BATCH.fullmatch(group), 404, "NOT_FOUND")
@@ -162,8 +210,9 @@ def configured():
         "s3", config=config.merge(Config(signature_version="s3v4", s3={"addressing_style": "virtual"}))
     )
     transfers = Transfers(s3, env["INPUT_BUCKET"], env["OUTPUT_BUCKET"])
+    sqs = client("sqs")
     monitor = Monitoring(
-        client("sqs"),
+        sqs,
         client("ecs"),
         client("cloudwatch"),
         env["QUEUE_URL"],
@@ -172,6 +221,7 @@ def configured():
         env["ECS_SERVICE"],
         env["ENVIRONMENT"],
         client("application-autoscaling"),
+        alarm_prefix=f"pixelflow-{env['ENVIRONMENT']}-",
     )
     return Api(
         jobs,
@@ -180,6 +230,8 @@ def configured():
         env["JWT_ISSUER"],
         env["JWT_AUDIENCE"],
         admission=env.get("ALLOW_UPLOADS") == "true",
+        sqs=sqs,
+        queue_url=env["QUEUE_URL"],
     )
 
 

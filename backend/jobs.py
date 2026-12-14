@@ -1,5 +1,6 @@
 """Atomic reservations and tenant-scoped queries against the worker's jobs table."""
 
+import json
 import re
 from collections import Counter
 from uuid import uuid4
@@ -7,6 +8,7 @@ from uuid import uuid4
 from botocore.exceptions import ClientError
 
 from worker.database import decode, encode
+from worker.errors import classify_failure
 from worker.storage_service import image_id
 
 from .contracts import STATUSES, Problem, digest, iso, public_job, require
@@ -68,9 +70,9 @@ class Jobs:
                 raise Problem(429, "DAILY_LIMIT") from None
         return rows
 
-    def reserve(self, owner, request_id, files, batch, now):
+    def reserve(self, owner, request_id, files, batch, now, transform=None):
         receipt_id = "request:" + digest([owner, request_id])
-        fingerprint = digest([files, batch])
+        fingerprint = digest([files, batch, transform] if transform is not None else [files, batch])
         receipt = self.get(receipt_id)
         if receipt:
             return self.replay(receipt, owner, fingerprint, now), False
@@ -83,24 +85,26 @@ class Jobs:
         for file in files:
             key = f"uploads/{group}/{uuid4().hex}"
             identity = image_id(key)
-            rows.append(
-                {
-                    "imageId": identity,
-                    "batchId": group,
-                    "ownerId": owner,
-                    "createdOrder": f"{iso(now)}#{identity}",
-                    "createdAt": iso(now),
-                    "status": "PENDING",
-                    "attempts": 0,
-                    "uploadUntil": int(now) + UPLOAD_WINDOW,
-                    "originalKey": key,
-                    "originalBucket": self.bucket,
-                    "filename": file["filename"],
-                    "contentType": file["contentType"],
-                    "originalSize": file["size"],
-                    "checksum": file["sha256"],
-                }
-            )
+            item = {
+                "imageId": identity,
+                "batchId": group,
+                "ownerId": owner,
+                "correlationId": digest([owner, group, identity])[:16],
+                "createdOrder": f"{iso(now)}#{identity}",
+                "createdAt": iso(now),
+                "status": "PENDING",
+                "attempts": 0,
+                "uploadUntil": int(now) + UPLOAD_WINDOW,
+                "originalKey": key,
+                "originalBucket": self.bucket,
+                "filename": file["filename"],
+                "contentType": file["contentType"],
+                "originalSize": file["size"],
+                "checksum": file["sha256"],
+            }
+            if transform is not None:
+                item["transform"] = transform
+            rows.append(item)
         # Control rows deliberately omit batchId and createdOrder, so both
         # sparse indexes contain only actual jobs.
         anchor = self.put({"imageId": anchor_id, "ownerId": owner, "jobCount": len(files)})
@@ -300,3 +304,54 @@ class Jobs:
             "counts": {k: counts[k] for k in STATUSES},
             "completionPercent": round(100 * terminal / total, 2),
         }
+
+    def manual_retry(self, owner, identity, sqs, queue_url, now):
+        row = self.owned(owner, identity)
+        require(row.get("status") == "FAILED", 409, "INVALID_RETRY_STATE")
+        failure_type = row.get("failureType") or classify_failure(row.get("errorCode"))
+        require(failure_type != "PERMANENT", 409, "PERMANENT_FAILURE")
+        require(int(row.get("manualRetryCount", 0)) < 3, 429, "RETRY_LIMIT_REACHED")
+        require(sqs is not None and bool(queue_url), 503, "SERVICE_UNAVAILABLE")
+        at = iso(now)
+        try:
+            updated = self.db.update_item(
+                TableName=self.table,
+                Key=encode({"imageId": identity}),
+                UpdateExpression=(
+                    "SET #s = :retrying, retriedAt = :at ADD manualRetryCount :one "
+                    "REMOVE dlqMessageId, dlqArchiveKey, dlqArchivedAt, errorCode, errorStage, failedAt, failureType"
+                ),
+                ConditionExpression="ownerId = :owner AND #s = :failed AND (attribute_not_exists(manualRetryCount) OR manualRetryCount < :max)",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues=encode(
+                    {
+                        ":owner": owner,
+                        ":failed": "FAILED",
+                        ":retrying": "RETRYING",
+                        ":at": at,
+                        ":one": 1,
+                        ":max": 3,
+                    }
+                ),
+                ReturnValues="ALL_NEW",
+            )
+        except self.db.exceptions.ConditionalCheckFailedException:
+            raise Problem(409, "INVALID_RETRY_STATE") from None
+        refreshed = decode(updated.get("Attributes", {})) or self.get(identity)
+        obj: dict[str, object] = {"key": refreshed["originalKey"]}
+        if refreshed.get("originalETag"):
+            obj["eTag"] = refreshed["originalETag"]
+        if refreshed.get("originalSize") is not None:
+            obj["size"] = int(refreshed["originalSize"])
+        event = {
+            "Records": [
+                {
+                    "eventSource": "aws:s3",
+                    "eventName": "ObjectCreated:ManualRetry",
+                    "eventTime": at,
+                    "s3": {"bucket": {"name": refreshed["originalBucket"]}, "object": obj},
+                }
+            ]
+        }
+        sqs.send_message(QueueUrl=queue_url, MessageBody=json.dumps(event))
+        return public_job(refreshed, now)

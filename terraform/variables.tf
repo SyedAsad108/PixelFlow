@@ -73,3 +73,107 @@ variable "monthly_budget_usd" {
     error_message = "The monthly budget must be positive."
   }
 }
+
+variable "networking_profile" {
+  description = "Worker subnet placement: economy (public subnets, no NAT) or isolated (private subnets + VPC endpoints)."
+  type        = string
+  default     = "economy"
+
+  validation {
+    condition     = contains(["economy", "isolated"], var.networking_profile)
+    error_message = "Choose economy or isolated networking_profile."
+  }
+}
+
+variable "enable_gateway_endpoints" {
+  description = "Attach free S3 and DynamoDB Gateway VPC endpoints (always enabled in isolated profile)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_kms_cmk" {
+  description = "Use one shared customer-managed KMS key with rotation across S3, SQS, SNS, DynamoDB, and Logs."
+  type        = bool
+  default     = false
+}
+
+variable "enable_dynamodb_pitr" {
+  description = "Enable DynamoDB Point-in-Time Recovery (recommended for production)."
+  type        = bool
+  default     = false
+}
+
+variable "s3_expiration_days" {
+  description = "Optional S3 object expiration in days (0 disables lifecycle deletion)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.s3_expiration_days == 0 || (var.s3_expiration_days >= 1 && var.s3_expiration_days == floor(var.s3_expiration_days))
+    error_message = "Use 0 or a positive integer number of days."
+  }
+}
+
+variable "ecr_retain_images" {
+  description = "Number of tagged ECR worker images to retain via lifecycle policy (0 leaves lifecycle unconfigured)."
+  type        = number
+  default     = 0
+
+  validation {
+    condition     = var.ecr_retain_images >= 0 && var.ecr_retain_images == floor(var.ecr_retain_images)
+    error_message = "Provide a non-negative integer image count."
+  }
+}
+
+variable "notification_email" {
+  description = "Optional SNS email subscription endpoint (requires manual confirmation link in email after apply)."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.notification_email == "" || can(regex("^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$", var.notification_email))
+    error_message = "Provide a valid email address or leave empty."
+  }
+}
+
+variable "enable_sns_alerts" {
+  description = "Provision managed SNS alert topic (auto-enabled when notification_email is set)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_extended_observability" {
+  description = "Provision additional ECS CPU/Memory, Zero-Worker, Lambda, DDB throttle alarms and detailed metric filters."
+  type        = bool
+  default     = false
+}
+
+variable "alarm_thresholds" {
+  description = "Parameterized CloudWatch alarm and scaling thresholds."
+  type = object({
+    backlog                   = optional(number, 20)
+    age_seconds               = optional(number, 120)
+    dlq                       = optional(number, 1)
+    errors_per_min            = optional(number, 2)
+    cpu_high_percent          = optional(number, 85)
+    memory_high_percent       = optional(number, 85)
+    lambda_errors             = optional(number, 1)
+    dynamodb_throttles        = optional(number, 1)
+    target_backlog_per_worker = optional(number, 10)
+  })
+  default = {}
+
+  validation {
+    condition = (
+      var.alarm_thresholds.backlog >= 1 &&
+      var.alarm_thresholds.age_seconds >= 60 &&
+      var.alarm_thresholds.dlq >= 1 &&
+      var.alarm_thresholds.errors_per_min >= 1 &&
+      var.alarm_thresholds.cpu_high_percent > 0 && var.alarm_thresholds.cpu_high_percent <= 100 &&
+      var.alarm_thresholds.memory_high_percent > 0 && var.alarm_thresholds.memory_high_percent <= 100 &&
+      var.alarm_thresholds.target_backlog_per_worker >= 1
+    )
+    error_message = "All alarm thresholds must be positive and percentages <= 100."
+  }
+}

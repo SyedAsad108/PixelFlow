@@ -12,6 +12,23 @@ resource "aws_ecr_repository" "worker" {
   }
 }
 
+resource "aws_ecr_lifecycle_policy" "worker" {
+  count      = var.ecr_retain_images > 0 ? 1 : 0
+  repository = aws_ecr_repository.worker.name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "Keep only the newest ${var.ecr_retain_images} worker images"
+      selection = {
+        tagStatus   = "any"
+        countType   = "imageCountMoreThan"
+        countNumber = var.ecr_retain_images
+      }
+      action = { type = "expire" }
+    }]
+  })
+}
+
 output "worker_repository" {
   value = aws_ecr_repository.worker.repository_url
 }

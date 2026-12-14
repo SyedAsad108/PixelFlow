@@ -53,7 +53,7 @@ def inspect_image(tag, sha):
     return (image.get("Descriptor") or {}).get("annotations", {}).get("config.digest", image["Id"])
 
 
-def check(sha, export=None):
+def check(sha, export=None, sbom=None):
     if not re.fullmatch("[a-f0-9]{40}", sha):
         raise ValueError("Full commit SHA required")
     tag = "pixelflow-worker:" + sha
@@ -141,6 +141,35 @@ def check(sha, export=None):
                 print(v["VulnerabilityID"], v["PkgName"], v.get("FixedVersion", "no fix"))
         if counts["HIGH"] + counts["CRITICAL"]:
             raise RuntimeError("Image blocked by vulnerability threshold")
+        sbom_target = sbom or os.environ.get("SBOM_OUTPUT")
+        sbom_hash = ""
+        if sbom_target:
+            sbom_file = Path(tmp) / "sbom.cdx.json"
+            subprocess.run(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "-v",
+                    "pixelflow-trivy-cache:/root/.cache",
+                    "-v",
+                    f"{tmp}:/scan",
+                    TRIVY,
+                    "image",
+                    "--input",
+                    "/scan/image.tar",
+                    "--no-progress",
+                    "--format",
+                    "cyclonedx",
+                    "--output",
+                    "/scan/sbom.cdx.json",
+                ],
+                check=True,
+            )
+            shutil.copyfile(sbom_file, sbom_target)
+            with open(sbom_target, "rb") as sf:
+                sbom_hash = hashlib.file_digest(sf, "sha256").hexdigest()
+            report(f"CycloneDX SBOM generated · sha256 `{sbom_hash}`")
         if export is not None:
             # Transfer the exact scanned bytes to a fresh runner. Never rebuild under OIDC.
             shutil.copyfile(archive, export)
@@ -151,6 +180,8 @@ def check(sha, export=None):
             print("config_digest=" + digest, file=out)
             if export is not None:
                 print("archive_hash=" + archive_hash, file=out)
+            if sbom_hash:
+                print("sbom_hash=" + sbom_hash, file=out)
 
 
 if __name__ == "__main__":

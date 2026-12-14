@@ -6,6 +6,8 @@ import {
   type ImageJob,
   type Metrics,
   type State,
+  type Transform,
+  type Variant,
 } from "./types";
 import samples from "./samples.json";
 import { inspectHeader } from "./header";
@@ -46,26 +48,44 @@ const fixtures: ImageJob[] = Object.entries(labels).map(([slug, name], i) => {
     completedAt: new Date(t + 1300).toISOString(),
   };
 });
-for (const [i, name] of ["damaged-scan.jpg", "wide-panorama.png"].entries()) {
+for (const [i, item] of [
+  {
+    name: "damaged-scan.jpg",
+    code: "INVALID_IMAGE",
+    ftype: "PERMANENT" as const,
+    dlq: "Simulated redrive (permanent validation failure)",
+  },
+  {
+    name: "transient-timeout-upload.jpg",
+    code: "S3Timeout",
+    ftype: "OPERATIONAL" as const,
+    dlq: "Archived in S3 DLQ archive (operational fault)",
+  },
+].entries()) {
   const at = new Date(stamp - (i + 1) * 1800000).toISOString();
   fixtures.push({
-    imageId: (i ? "8b04" : "19f3").repeat(16),
+    imageId: (i ? "2a7c" : "19f3").repeat(16),
     batchId: "bae451cf7880457287afadaf99780ca1",
-    filename: name,
+    filename: item.name,
     createdAt: at,
     uploadedAt: at,
     failedAt: at,
     worker: "demo-worker-2",
     status: "FAILED",
     attempts: 3,
-    errorCode: i ? "PIXEL_LIMIT" : "INVALID_IMAGE",
-    dlq: "Simulated redrive",
+    errorCode: item.code,
+    failureType: item.ftype,
+    manualRetryCount: 0,
+    dlq: item.dlq,
   });
 }
 async function jobs() {
   const ids = (await keys<string>(db)).filter((id) => id.startsWith("job:"));
-  const saved = await Promise.all(ids.map((id) => get<ImageJob>(id, db)));
-  return [...saved.filter((x): x is ImageJob => !!x), ...fixtures].sort(
+  const saved = (await Promise.all(ids.map((id) => get<ImageJob>(id, db)))).filter(
+    (x): x is ImageJob => !!x,
+  );
+  const seen = new Set(saved.map((x) => x.imageId));
+  return [...saved, ...fixtures.filter((f) => !seen.has(f.imageId))].sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt),
   );
 }
@@ -78,6 +98,8 @@ async function transfer(
   requestId: string,
   batch: string | undefined,
   report: Transfer,
+  _onSettled?: (result: import("./types").TransferResult) => void,
+  transform?: Transform,
 ) {
   const group = batch ?? requestId.replaceAll("-", "");
   const tickets = [];
@@ -96,6 +118,7 @@ async function transfer(
       attempts: 0,
       createdAt: now(),
       uploadedAt: now(),
+      ...(transform ? { transform } : {}),
     };
     if (!existing) {
       // The local transfer is a browser write. Step through the source to show read progress.
@@ -131,34 +154,93 @@ async function convert(job: ImageJob) {
   try {
     const { width, height } = bitmap;
     if (width * height > 16000000) throw Error("PIXEL_LIMIT");
-    const ratio = Math.min(1, 300 / Math.max(width, height));
-    const w = Math.max(1, Math.round(width * ratio)),
-      h = Math.max(1, Math.round(height * ratio));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, w, h);
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    const blob = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(Error("INVALID_IMAGE"))),
-        "image/jpeg",
-        0.85,
-      ),
-    );
+    const spec = job.transform;
+    const formats = spec?.formats?.length ? spec.formats : (["JPEG"] as const);
+    const sizes = spec?.sizes?.length ? spec.sizes : [300];
+    const quality = (spec?.quality ?? 85) / 100;
+    const crop = spec?.resizeMode === "crop";
+    const mimeMap = {
+      JPEG: "image/jpeg",
+      PNG: "image/png",
+      WEBP: "image/webp",
+    } as const;
+    const variantBlobs: [string, Blob][] = [];
+    const variants: Record<string, Variant> = {};
+    let primaryBlob: Blob | undefined;
+    let primaryMeta: Variant | undefined;
+
+    for (const edge of sizes) {
+      for (const fmt of formats) {
+        const w = crop
+          ? edge
+          : Math.max(1, Math.round(width * Math.min(1, edge / Math.max(width, height))));
+        const h = crop
+          ? edge
+          : Math.max(1, Math.round(height * Math.min(1, edge / Math.max(width, height))));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d")!;
+        if (fmt === "JPEG") {
+          ctx.fillStyle = "white";
+          ctx.fillRect(0, 0, w, h);
+        }
+        ctx.imageSmoothingQuality = "high";
+        if (crop) {
+          const side = Math.min(width, height);
+          const sx = Math.floor((width - side) / 2);
+          const sy = Math.floor((height - side) / 2);
+          ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, w, h);
+        } else {
+          ctx.drawImage(bitmap, 0, 0, w, h);
+        }
+        const mime = mimeMap[fmt];
+        const blob = await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(Error("INVALID_IMAGE"))),
+            mime,
+            quality,
+          ),
+        );
+        const variantId = `${fmt.toLowerCase()}-${edge}`;
+        const vMeta: Variant = {
+          variantId,
+          format: fmt,
+          contentType: mime,
+          maxEdge: edge,
+          width: w,
+          height: h,
+          size: blob.size,
+          sha256: await hash(await blob.arrayBuffer()),
+        };
+        variants[variantId] = vMeta;
+        variantBlobs.push([`thumb:${job.imageId}:${variantId}`, blob]);
+        if (!primaryBlob || (fmt === "JPEG" && edge === 300)) {
+          primaryBlob = blob;
+          primaryMeta = vMeta;
+        }
+      }
+    }
+
+    const totalOutputBytes = Object.values(variants).reduce((s, v) => s + v.size, 0);
+    const chosen = primaryBlob!;
+    const chosenMeta = primaryMeta!;
     return {
-      blob,
+      blob: chosen,
+      extraWrites: variantBlobs,
       metadata: {
         originalFormat: file.type.split("/")[1].toUpperCase(),
         originalWidth: width,
         originalHeight: height,
-        thumbnailWidth: w,
-        thumbnailHeight: h,
-        thumbnailSize: blob.size,
-        thumbnailFormat: "JPEG",
+        thumbnailWidth: chosenMeta.width,
+        thumbnailHeight: chosenMeta.height,
+        thumbnailSize: chosenMeta.size,
+        thumbnailFormat: chosenMeta.format,
+        inputBytes: file.size,
+        outputBytes: chosenMeta.size,
+        totalOutputBytes,
+        savedBytes: Math.max(0, file.size - chosenMeta.size),
+        ...(spec ? { variants } : {}),
       },
     };
   } finally {
@@ -177,7 +259,7 @@ async function processOne(row: ImageJob) {
   await sleep(650);
   const start = performance.now();
   try {
-    const { blob, metadata } = await convert(row);
+    const { blob, extraWrites, metadata } = await convert(row);
     const complete: ImageJob = {
       ...working,
       ...metadata,
@@ -189,6 +271,7 @@ async function processOne(row: ImageJob) {
       [
         [key(row.imageId), complete],
         ["thumb:" + row.imageId, blob],
+        ...extraWrites,
       ],
       db,
     );
@@ -228,7 +311,7 @@ export async function resume(changed: () => void) {
     processing = false;
   }
 }
-export async function media(job: ImageJob, original: boolean) {
+export async function media(job: ImageJob, original: boolean, variantId?: string) {
   if (job.sample) {
     const res = await fetch(
       "/" + (original ? "samples" : "previews") + "/" + job.sample + ".jpg",
@@ -237,10 +320,12 @@ export async function media(job: ImageJob, original: boolean) {
       throw Error("Preview unavailable.");
     return res.blob();
   }
-  const value = await get<Blob>(
-    (original ? "source:" : "thumb:") + job.imageId,
-    db,
-  );
+  const storageKey = original
+    ? "source:" + job.imageId
+    : variantId
+      ? `thumb:${job.imageId}:${variantId}`
+      : "thumb:" + job.imageId;
+  const value = await get<Blob>(storageKey, db);
   if (!value) throw Error("Preview unavailable.");
   return value;
 }
@@ -311,6 +396,34 @@ function telemetry(): Metrics {
         activity.map((_, i) => (i === 9 || i === 19 ? 1 : 0)),
       ),
     },
+    reliability: {
+      retries: 1,
+      duplicateEvents: 2,
+      leaseConflicts: 0,
+      leaseRecoveries: 1,
+      workerInterruptions: 0,
+      compressionSavedBytes: 428190,
+    },
+    alarms: [
+      {
+        name: "pixelflow-demo-backlog",
+        state: "OK",
+        reason: "Queue visible backlog below scaling threshold.",
+        updatedAt: now(),
+      },
+      {
+        name: "pixelflow-demo-idle",
+        state: "OK",
+        reason: "Workers actively draining tasks.",
+        updatedAt: now(),
+      },
+      {
+        name: "pixelflow-demo-errors",
+        state: "OK",
+        reason: "Processing errors within SLO threshold.",
+        updatedAt: now(),
+      },
+    ],
   };
 }
 export const demo: Client = {
@@ -436,6 +549,28 @@ export const demo: Client = {
   },
   async health() {
     return { status: "ok", admission: "open" };
+  },
+  async retry(id) {
+    const row =
+      (await get<ImageJob>(key(id), db)) ??
+      fixtures.find((j) => j.imageId === id);
+    if (!row || row.status !== "FAILED") {
+      throw Error("Only failed jobs can be retried.");
+    }
+    if (row.failureType === "PERMANENT") {
+      throw Error("Permanent validation failures require uploading a repaired file.");
+    }
+    const next: ImageJob = {
+      ...row,
+      status: "RETRYING",
+      manualRetryCount: (row.manualRetryCount ?? 0) + 1,
+      retriedAt: now(),
+      errorCode: undefined,
+      failedAt: undefined,
+      failureType: undefined,
+    };
+    await set(key(id), next, db);
+    return next;
   },
   transfer,
   media,

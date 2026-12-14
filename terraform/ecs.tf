@@ -13,6 +13,54 @@ variable "enable_liveness" {
   }
 }
 
+variable "worker_cpu" {
+  description = "ECS Fargate vCPU units (256, 512, 1024, 2048)."
+  type        = number
+  default     = 256
+  validation {
+    condition     = contains([256, 512, 1024, 2048], var.worker_cpu)
+    error_message = "Select a standard Fargate CPU allocation (256, 512, 1024 or 2048)."
+  }
+}
+
+variable "worker_memory" {
+  description = "ECS Fargate memory in MiB."
+  type        = number
+  default     = 512
+  validation {
+    condition     = var.worker_memory >= 512 && var.worker_memory <= 16384
+    error_message = "Worker memory must be between 512 and 16384 MiB."
+  }
+}
+
+variable "capacity_profile" {
+  description = "ECS Fargate capacity mode: on_demand or mixed_spot."
+  type        = string
+  default     = "on_demand"
+  validation {
+    condition     = contains(["on_demand", "mixed_spot"], var.capacity_profile)
+    error_message = "Choose on_demand or mixed_spot."
+  }
+}
+
+variable "spot_strategy" {
+  description = "Base on-demand task count and weights when capacity_profile == mixed_spot."
+  type = object({
+    on_demand_base   = optional(number, 1)
+    on_demand_weight = optional(number, 1)
+    spot_weight      = optional(number, 3)
+  })
+  default = {}
+  validation {
+    condition = (
+      var.spot_strategy.on_demand_base >= 0 &&
+      var.spot_strategy.on_demand_weight >= 0 &&
+      var.spot_strategy.spot_weight >= 1
+    )
+    error_message = "Provide valid non-negative base/weights and spot_weight >= 1."
+  }
+}
+
 variable "worker_image_tag" {
   description = "Immutable ECR release tag, resolved to a digest before starting tasks."
   type        = string
@@ -28,6 +76,7 @@ data "aws_ecr_image" "worker" {
 resource "aws_cloudwatch_log_group" "worker" {
   name              = "/ecs/${local.worker_name}"
   retention_in_days = var.log_retention_days
+  kms_key_id        = local.kms_key_arn
 }
 
 resource "aws_ecs_cluster" "worker" {
@@ -39,6 +88,21 @@ resource "aws_ecs_cluster" "worker" {
     value = var.run_worker ? "enabled" : "disabled"
   }
   depends_on = [aws_cloudwatch_log_group.performance]
+}
+
+resource "aws_ecs_cluster_capacity_providers" "worker" {
+  count              = var.capacity_profile == "mixed_spot" ? 1 : 0
+  cluster_name       = aws_ecs_cluster.worker.name
+  capacity_providers = ["FARGATE", "FARGATE_SPOT"]
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE"
+    base              = var.spot_strategy.on_demand_base
+    weight            = var.spot_strategy.on_demand_weight
+  }
+  default_capacity_provider_strategy {
+    capacity_provider = "FARGATE_SPOT"
+    weight            = var.spot_strategy.spot_weight
+  }
 }
 
 locals {
@@ -71,8 +135,8 @@ resource "aws_ecs_task_definition" "worker" {
   family                   = local.worker_name
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
-  memory                   = "512"
+  cpu                      = tostring(var.worker_cpu)
+  memory                   = tostring(var.worker_memory)
   execution_role_arn       = aws_iam_role.execution.arn
   task_role_arn            = aws_iam_role.task.arn
   runtime_platform {
@@ -111,10 +175,22 @@ resource "aws_ecs_service" "worker" {
   cluster                            = aws_ecs_cluster.worker.id
   task_definition                    = aws_ecs_task_definition.worker.arn
   desired_count                      = local.minimum
-  launch_type                        = "FARGATE"
+  launch_type                        = var.capacity_profile == "on_demand" ? "FARGATE" : null
   wait_for_steady_state              = true
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
+
+  dynamic "capacity_provider_strategy" {
+    for_each = var.capacity_profile == "mixed_spot" ? [
+      { provider = "FARGATE", base = var.spot_strategy.on_demand_base, weight = var.spot_strategy.on_demand_weight },
+      { provider = "FARGATE_SPOT", base = null, weight = var.spot_strategy.spot_weight }
+    ] : []
+    content {
+      capacity_provider = capacity_provider_strategy.value.provider
+      base              = capacity_provider_strategy.value.base
+      weight            = capacity_provider_strategy.value.weight
+    }
+  }
 
   lifecycle {
     # Application Auto Scaling owns capacity. CD owns revisions after bootstrap.
@@ -126,9 +202,9 @@ resource "aws_ecs_service" "worker" {
     rollback = true
   }
   network_configuration {
-    subnets          = aws_subnet.public[*].id
+    subnets          = local.isolated_network ? aws_subnet.private[*].id : aws_subnet.public[*].id
     security_groups  = [aws_security_group.worker.id]
-    assign_public_ip = true
+    assign_public_ip = !local.isolated_network
   }
 
   depends_on = [

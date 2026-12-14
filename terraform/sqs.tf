@@ -1,7 +1,8 @@
 resource "aws_sqs_queue" "failed" {
   name                      = "${local.prefix}-dlq"
   message_retention_seconds = var.queue.dlq_retention_seconds
-  sqs_managed_sse_enabled   = var.queue.sqs_managed_encryption
+  sqs_managed_sse_enabled   = var.enable_kms_cmk ? null : var.queue.sqs_managed_encryption
+  kms_master_key_id         = local.kms_key_arn
 }
 
 resource "aws_sqs_queue" "jobs" {
@@ -10,7 +11,8 @@ resource "aws_sqs_queue" "jobs" {
   receive_wait_time_seconds  = var.queue.long_poll_seconds
   visibility_timeout_seconds = var.queue.visibility_seconds
   message_retention_seconds  = var.queue.retention_seconds
-  sqs_managed_sse_enabled    = var.queue.sqs_managed_encryption
+  sqs_managed_sse_enabled    = var.enable_kms_cmk ? null : var.queue.sqs_managed_encryption
+  kms_master_key_id          = local.kms_key_arn
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.failed.arn

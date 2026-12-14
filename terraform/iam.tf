@@ -52,7 +52,7 @@ resource "aws_iam_role_policy" "task" {
   role = aws_iam_role.task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["sqs:GetQueueAttributes", "sqs:ReceiveMessage", "sqs:ChangeMessageVisibility", "sqs:DeleteMessage"]
@@ -78,6 +78,10 @@ resource "aws_iam_role_policy" "task" {
         Action   = ["ecs:GetTaskProtection", "ecs:UpdateTaskProtection"]
         Resource = "arn:aws:ecs:${var.aws_region}:${var.expected_account_id}:task/${local.prefix}/*"
       }
-    ]
+      ], var.enable_kms_cmk ? [{
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*", "kms:DescribeKey"]
+        Resource = [aws_kms_key.pixelflow[0].arn]
+    }] : [])
   })
 }

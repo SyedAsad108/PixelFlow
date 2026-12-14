@@ -6,6 +6,8 @@ export type Metrics = Model["Metrics"];
 export type Series = Metrics["series"][string];
 export type Ticket = Model["Ticket"];
 export type Descriptor = Model["File"];
+export type Transform = Model["Transform"];
+export type Variant = Model["Variant"];
 export type Page = Model["Page"];
 export type Batch = Model["Progress"];
 export type WorkspaceSummary = Model["WorkspaceSummary"];
@@ -63,8 +65,26 @@ export type LiveSample = {
   desired: number;
   pending: number;
 };
-export type Extra = { worker?: string; dlq?: string; sample?: string };
+export type Extra = {
+  worker?: string;
+  dlq?: string;
+  sample?: string;
+};
 export type ImageJob = Job & Extra;
+export const DEFAULT_TRANSFORM: Transform = {
+  formats: ["JPEG"],
+  sizes: [300],
+  quality: 85,
+  resizeMode: "contain",
+  stripMetadata: true,
+};
+export function formatTransformSummary(t?: Transform): string {
+  if (!t) return "JPEG · 300px · Q85 · Contain";
+  const fmts = (t.formats ?? ["JPEG"]).join("/");
+  const sizes = (t.sizes ?? [300]).map((s) => `${s}px`).join("/");
+  const mode = t.resizeMode === "crop" ? "Crop" : "Contain";
+  return `${fmts} · ${sizes} · Q${t.quality ?? 85} · ${mode}`;
+}
 export const failed = (j: Job) =>
   j.status === "FAILED" ||
   j.status === "UPLOAD_FAILED" ||
@@ -115,6 +135,7 @@ export const errText = (code?: string) =>
         "The image exceeds 16 million pixels. Resize it before uploading.",
       BYTE_LIMIT: "The image exceeds the 25 MiB upload limit.",
       RECEIVE_LIMIT: "Processing reached the delivery attempt limit.",
+      INVALID_TRANSFORM: "Invalid transform configuration.",
     }) as Record<string, string>
   )[code ?? ""] ??
   "Processing could not finish. Check the file and try a new upload.";

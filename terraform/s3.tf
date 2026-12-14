@@ -26,7 +26,22 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "images" {
   bucket   = each.value.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = var.enable_kms_cmk ? "aws:kms" : "AES256"
+      kms_master_key_id = local.kms_key_arn
+    }
+    bucket_key_enabled = var.enable_kms_cmk
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "images" {
+  for_each = var.s3_expiration_days > 0 ? aws_s3_bucket.images : {}
+  bucket   = each.value.id
+
+  rule {
+    id     = "expire-objects"
+    status = "Enabled"
+    expiration {
+      days = var.s3_expiration_days
     }
   }
 }

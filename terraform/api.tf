@@ -32,7 +32,7 @@ locals {
   api         = local.api_enabled ? toset(["api"]) : toset([])
   api_zip     = "${path.module}/../artifacts/api.zip"
   api_name    = "${local.prefix}-api"
-  endpoints   = toset(["GET /health", "GET /metrics", "GET /images", "GET /failures", "GET /images/{imageId}", "GET /images/{imageId}/thumbnail", "GET /batches/{batchId}", "POST /batches/{batchId}", "POST /images/upload-url", "POST /uploads", "POST /uploads/batch"])
+  endpoints   = toset(["GET /health", "GET /metrics", "GET /images", "GET /failures", "GET /images/{imageId}", "GET /images/{imageId}/thumbnail", "GET /images/{imageId}/variants/{variantId}", "GET /batches/{batchId}", "POST /batches/{batchId}", "POST /failures/{imageId}/retry", "POST /images/upload-url", "POST /uploads", "POST /uploads/batch"])
 }
 
 resource "aws_s3_bucket_cors_configuration" "browser" {
@@ -118,6 +118,7 @@ resource "aws_cloudwatch_log_group" "api" {
   for_each          = local.api
   name              = "/aws/lambda/${local.api_name}"
   retention_in_days = var.log_retention_days
+  kms_key_id        = local.kms_key_arn
 }
 resource "aws_iam_role" "api" {
   for_each = local.api
@@ -130,17 +131,17 @@ resource "aws_iam_role_policy" "api" {
   for_each = local.api
   role     = aws_iam_role.api[each.key].id
   name     = "image-api"
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
+  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.api[each.key].arn}:*" },
     { Effect = "Allow", Action = "ssm:GetParameter", Resource = aws_ssm_parameter.cursor[each.key].arn },
     { Effect = "Allow", Action = "s3:PutObject", Resource = "${aws_s3_bucket.images["input"].arn}/uploads/*" },
     { Effect = "Allow", Action = "s3:GetObject", Resource = "${aws_s3_bucket.images["output"].arn}/thumbnails/*" },
     { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], Resource = aws_dynamodb_table.jobs.arn },
     { Effect = "Allow", Action = "dynamodb:Query", Resource = [for index in ["batchId-index", "owner-created-index"] : "${aws_dynamodb_table.jobs.arn}/index/${index}"] },
-    { Effect = "Allow", Action = "sqs:GetQueueAttributes", Resource = [aws_sqs_queue.jobs.arn, aws_sqs_queue.failed.arn] },
+    { Effect = "Allow", Action = ["sqs:GetQueueAttributes", "sqs:SendMessage"], Resource = [aws_sqs_queue.jobs.arn, aws_sqs_queue.failed.arn] },
     { Effect = "Allow", Action = "ecs:DescribeServices", Resource = aws_ecs_service.worker.id },
     { Effect = "Allow", Action = ["cloudwatch:GetMetricData", "application-autoscaling:DescribeScalableTargets", "application-autoscaling:DescribeScalingActivities"], Resource = "*", Condition = { StringEquals = { "aws:RequestedRegion" = var.aws_region } } }
-  ] })
+  ], var.enable_kms_cmk ? [{ Effect = "Allow", Action = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey*"], Resource = [aws_kms_key.pixelflow[0].arn] }] : []) })
 }
 resource "aws_lambda_function" "api" {
   for_each         = local.api

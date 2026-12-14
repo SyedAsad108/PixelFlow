@@ -37,6 +37,9 @@ def batch_id(key: str) -> str:
 class Claim:
     image_id: str
     token: str
+    recovered_lease: bool = False
+    transform: dict | None = None
+    correlation_id: str | None = None
 
 
 class JobStore:
@@ -103,8 +106,8 @@ class JobStore:
                 raise ValueError("An existing job refers to another object")
         return identity
 
-    def _update(self, identity, expression, condition, values, names=None):
-        return self.client.update_item(
+    def _update(self, identity, expression, condition, values, names=None, return_values="NONE"):
+        kwargs = dict(
             TableName=self.table,
             Key=encode({"imageId": identity}),
             UpdateExpression=expression,
@@ -112,6 +115,9 @@ class JobStore:
             ExpressionAttributeNames={"#s": "status", **(names or {})},
             ExpressionAttributeValues=encode(values),
         )
+        if return_values != "NONE":
+            kwargs["ReturnValues"] = return_values
+        return self.client.update_item(**kwargs)
 
     def claim(self, upload: Upload, worker_id: str, receive_count: int) -> Claim | None:
         """None means already completed. A busy claim raises and must not be acknowledged."""
@@ -148,7 +154,13 @@ class JobStore:
             updates.append("uploadedAt = if_not_exists(uploadedAt, :uploaded)")
             values[":uploaded"] = upload.uploaded_at
         try:
-            self._update(identity, "SET " + ", ".join(updates) + " ADD attempts :one", condition, values)
+            updated = self._update(
+                identity,
+                "SET " + ", ".join(updates) + " ADD attempts :one",
+                condition,
+                values,
+                return_values="ALL_NEW",
+            )
         except self.client.exceptions.ConditionalCheckFailedException:
             current = self.get(identity)
             if current.get("status") == "COMPLETED" and (
@@ -156,7 +168,19 @@ class JobStore:
             ):
                 return None
             raise
-        return Claim(identity, token)
+        attrs = decode((updated or {}).get("Attributes", {}))
+        attempts = int(attrs.get("attempts", 1))
+        recovered = attempts > 1 and "errorCode" not in attrs and "retriedAt" not in attrs
+        raw_transform = attrs.get("transform")
+        return Claim(
+            identity,
+            token,
+            recovered_lease=recovered,
+            transform=raw_transform if isinstance(raw_transform, dict) else None,
+            correlation_id=attrs.get("correlationId")
+            if isinstance(attrs.get("correlationId"), str)
+            else None,
+        )
 
     def _owned_update(self, claim: Claim, fields: dict, remove=()):
         # Every renewal, success and failure is fenced by the same token and time check.
@@ -180,7 +204,9 @@ class JobStore:
     def renew(self, claim: Claim):
         self._owned_update(claim, {"leaseUntil": int(time.time()) + self.lease_seconds})
 
-    def complete(self, claim: Claim, upload: Upload, metadata: dict):
+    def complete(
+        self, claim: Claim, upload: Upload, metadata: dict, thumbnail_key_override: str | None = None
+    ):
         self._owned_update(
             claim,
             {
@@ -188,19 +214,22 @@ class JobStore:
                 "status": "COMPLETED",
                 "completedAt": timestamp(),
                 "thumbnailBucket": self.target,
-                "thumbnailKey": thumbnail_key(upload.key),
+                "thumbnailKey": thumbnail_key_override or thumbnail_key(upload.key),
             },
-            ("claimToken", "leaseUntil", "errorCode", "errorStage"),
+            ("claimToken", "leaseUntil", "errorCode", "errorStage", "failureType"),
         )
 
-    def retry(self, claim: Claim, stage: str, error: str):
+    def retry(self, claim: Claim, stage: str, error: str, failure_type: str | None = None):
+        fields: dict = {
+            "status": "RETRYING",
+            "errorStage": stage,
+            "errorCode": error,
+        }
+        if failure_type:
+            fields["failureType"] = failure_type
         self._owned_update(
             claim,
-            {
-                "status": "RETRYING",
-                "errorStage": stage,
-                "errorCode": error,
-            },
+            fields,
             ("claimToken", "leaseUntil"),
         )
 
@@ -209,24 +238,43 @@ class JobStore:
         identity = self.register(upload)
         return self.reconcile_registered(identity, message_id)
 
-    def reconcile_registered(self, identity: str, message_id: str) -> str:
+    def reconcile_registered(
+        self,
+        identity: str,
+        message_id: str,
+        *,
+        archive_key: str | None = None,
+        failure_type: str | None = None,
+    ) -> str:
         """An observer can update an existing job without permission to create rows."""
+        set_parts = [
+            "#s = :failed",
+            "failedAt = :at",
+            "dlqMessageId = :message",
+            "errorCode = if_not_exists(errorCode, :reason)",
+        ]
+        values: dict = {
+            ":failed": "FAILED",
+            ":at": timestamp(),
+            ":message": message_id,
+            ":reason": "RECEIVE_LIMIT",
+            ":pending": "PENDING",
+            ":retry": "RETRYING",
+            ":working": "PROCESSING",
+            ":now": int(time.time()),
+        }
+        if archive_key:
+            set_parts.extend(["dlqArchiveKey = :archive", "dlqArchivedAt = :at"])
+            values[":archive"] = archive_key
+        if failure_type:
+            set_parts.append("failureType = if_not_exists(failureType, :ftype)")
+            values[":ftype"] = failure_type
         try:
             self._update(
                 identity,
-                "SET #s = :failed, failedAt = :at, dlqMessageId = :message, "
-                "errorCode = if_not_exists(errorCode, :reason) REMOVE claimToken, leaseUntil",
+                "SET " + ", ".join(set_parts) + " REMOVE claimToken, leaseUntil",
                 "#s IN (:pending, :retry) OR (#s = :working AND leaseUntil <= :now)",
-                {
-                    ":failed": "FAILED",
-                    ":at": timestamp(),
-                    ":message": message_id,
-                    ":reason": "RECEIVE_LIMIT",
-                    ":pending": "PENDING",
-                    ":retry": "RETRYING",
-                    ":working": "PROCESSING",
-                    ":now": int(time.time()),
-                },
+                values,
             )
             return "FAILED"
         except self.client.exceptions.ConditionalCheckFailedException:
