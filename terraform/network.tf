@@ -48,7 +48,8 @@ locals {
     "ecr.api",
     "ecr.dkr",
     "sqs",
-    "logs"
+    "logs",
+    "sts"
   ]) : toset([])
 }
 

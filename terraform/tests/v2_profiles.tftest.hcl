@@ -183,7 +183,7 @@ run "isolated_vpc_kms_spot_sns_prod_profile" {
     condition = (
       length(aws_subnet.private) == 2 &&
       length(aws_vpc_endpoint.gateway) == 2 &&
-      length(aws_vpc_endpoint.interface) == 4 &&
+      length(aws_vpc_endpoint.interface) == 5 &&
       one(aws_ecs_service.worker.network_configuration).assign_public_ip == false &&
       length(aws_ecs_cluster_capacity_providers.worker) == 1 &&
       length(aws_ecs_service.worker.capacity_provider_strategy) == 2 &&
