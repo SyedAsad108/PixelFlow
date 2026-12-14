@@ -37,7 +37,7 @@ flowchart TB
     S3Out["Private S3 Thumbnails\nthumbnails/{imageId}.jpg"]
     DDB["Amazon DynamoDB\npixelflow-dev-jobs\nbatchId & owner-created GSIs"]
     CW["Amazon CloudWatch\nDashboard, Alarms, Logs Insights"]
-    AAS["Application Auto Scaling\nBacklog >= 51 (+1/+2/+4)\nIdle == 0 x 3m (-1)"]
+    AAS["Application Auto Scaling\nBacklog >= 20 (+1/+2/+4, 30s cd)\nIdle == 0 x 3m (-1)"]
     Budgets["AWS Budgets\nUSD 5 Monthly Alert"]
     GHA["GitHub Actions CI/CD\nOIDC Web Identity Federation"]
 
@@ -183,7 +183,7 @@ Archived Mumbai Phase 7 synthetic textured-JPEG benchmark results (`docs/benchma
 
 1. **S3 Website Hosting instead of CloudFront**: CloudFront distribution creation returns HTTP `403` awaiting AWS account verification; static site assets currently serve over HTTPS via the S3 endpoint configured in `infra/submission/`.
 2. **AWS Account Service Quotas (`184375956977` / `ap-south-1`)**: Default account limits (`Lambda Concurrent executions = 10`, `Fargate On-Demand vCPU = 8.0`) cap concurrent API fan-out unless quota increases are requested. The React HTTP adapter limits simultaneous client API calls to `4` to avoid `503` throttling.
-3. **Short-Burst Scaling Latency**: Raw `ApproximateNumberOfMessagesVisible` (`period = 60s`, threshold `>= 51`) causes ~`160–185s` delay before additional tasks begin draining SQS, limiting short-burst speedups compared to larger sustained queues or warm scaling policies.
+3. **Short-Burst Scaling Latency**: Raw `ApproximateNumberOfMessagesVisible` (`period = 60s`, `1/1`, threshold `>= 20`, `30s` cooldown) catches modest sustained queues earlier (`1 -> 2` at `43.0`, `2 -> 3` at `33.0`, `3 -> 5` at `267.0`), but CloudWatch's standard-resolution SQS publication + backfill evaluation still adds ~`126s` from minute-bucket start plus ~`21–37s` Fargate startup.
 4. **Local Terraform State**: State currently lives locally on the deployment workstation until the reviewed `infra/state/` S3 remote backend bootstrap & state migration plan is approved.
 
 ---

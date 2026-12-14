@@ -44,20 +44,20 @@ resource "aws_appautoscaling_policy" "out" {
   step_scaling_policy_configuration {
     adjustment_type         = "ChangeInCapacity"
     metric_aggregation_type = "Maximum"
-    cooldown                = 60
-    # The alarm threshold is 51. Intervals are offsets from it, not raw counts.
+    cooldown                = 30
+    # The alarm threshold is 20. Intervals are offsets from it, not raw counts.
     step_adjustment {
       metric_interval_lower_bound = 0
-      metric_interval_upper_bound = 150
+      metric_interval_upper_bound = 80
       scaling_adjustment          = 1
     }
     step_adjustment {
-      metric_interval_lower_bound = 150
-      metric_interval_upper_bound = 450
+      metric_interval_lower_bound = 80
+      metric_interval_upper_bound = 280
       scaling_adjustment          = 2
     }
     step_adjustment {
-      metric_interval_lower_bound = 450
+      metric_interval_lower_bound = 280
       scaling_adjustment          = 4
     }
   }

@@ -67,3 +67,16 @@ After deploying task revision `4` (`0.25 vCPU`, `512 MiB`, `MAX_IMAGE_BYTES=2621
 - **Single-worker repeatability (`n = 3`, 100 images)**: mean `24.32 s` (stdev `0.72 s`), mean throughput `4.12 img/s` (stdev `0.12 img/s`).
 - **Autoscaling repeatability (`n = 2`, 1,000 images)**: mean duration `200.86 s` (stdev `8.91 s`), mean throughput `4.98 img/s` (stdev `0.22 img/s`), mean scale-out detection `165.09 s` (stdev `11.27 s`), mean 4-task cold startup `22.21 s` (stdev `4.39 s`), mean post-terminal return to `1` task `668.86 s` = `11.15 min` (stdev `43.18 s`).
 - **Observed extra-worker work share**: In `AUTO-R1` the initial worker processed `899` images while the `4` added workers processed `101` (`23`–`27` each); in `AUTO-R2` the initial worker processed `808` and the `4` added workers processed `192` (`12`–`86` each). Speedup vs archived single-worker 1,000-image `LT-03` (`234.16 s`) was `1.13x`–`1.20x` (`1.17x` mean), reproducing `LT-04` (`1.20x`, `163.75 s` detect, `18.72 s` startup, `690.01 s` scale-in).
+
+## Faster-threshold sustained-load scaling (`>= 20`, `30s` cooldown)
+
+After applying `autoscaling-fast-out.tfplan` (`>= 20`, `datapoints_to_alarm = 1`, `cooldown = 30s`, steps `+1` for `20–99`, `+2` for `100–299`, `+4` for `300+`; scale-in unchanged at `3 × 60s` zero total and `60s` cooldown), a 3-wave controlled sustained-load test (`1,970` `3600x2400` textured JPEGs, `~268 KB` each, `0` artificial delays, `0` failures) demonstrated progressive **`1 -> 2 -> 3 -> 5 -> 1`** scaling:
+
+| Wave | Batch ID & Count | Sampled Peak SQS | CW 1-min Max | Transition | Alarm Delay from Bucket | Task Boot (`worker_started`) | Active Throughput | Failures |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| `W1_1to2` | `f76127df...` (`370`) | `93` | `43.0` (`06:01Z`) | **`1 -> 2`** (`+1`) | `125.97 s` (`06:03:05.97Z`) | `21.13 s` (`31.75 s` activity) | `2.16 img/s` *(paced `85.4 s`)* | `0` |
+| `W2_2to3` | `81450421...` (`700`) | `72` | `33.0` (`06:05Z`) | **`2 -> 3`** (`+1`) | `125.97 s` (`06:07:05.97Z`) | `36.64 s` (`35.80 s` activity) | `3.48 img/s` *(paced `86.6 s`, `344`/`356`)* | `0` |
+| `W3_3to5` | `28f82c34...` (`900`) | `408` | `267.0` (`06:09Z`) | **`3 -> 5`** (`+2`) | `125.97 s` (`06:11:05.97Z`) | `31.22–33.46 s` (`34.75 s` activity) | **`13.68 img/s`** (`65.8 s` active) | `0` |
+
+- `W1_1to2` (`43.0`) and `W2_2to3` (`33.0`) scaled out on modest sustained queues that the previous `>= 51` threshold ignored.
+- Conservative scale-in stepped **`5 -> 4 -> 3 -> 2 -> 1`** at `06:14:15Z`, `06:16:15Z`, `06:18:15Z`, and `06:20:15Z` (`~2 min` per step after `pixelflow-dev-idle` saw 3 consecutive zero minutes).

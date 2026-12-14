@@ -21,14 +21,14 @@ Terraform owns the digest-pinned task definition until CI is implemented. Publis
 
 ### Alarm thresholds
 
-The scale-out alarm uses a one-minute maximum, one evaluation period and threshold 51. The step boundaries below are offsets from 51. [AWS step scaling](https://docs.aws.amazon.com/autoscaling/application/userguide/step-scaling-policy-overview.html) includes each lower bound and excludes its upper bound for scale-out. Each policy has a 60-second cooldown.
+The scale-out alarm uses a one-minute maximum, one evaluation period (`datapoints_to_alarm = 1`) and threshold 20. The step boundaries below are offsets from 20. [AWS step scaling](https://docs.aws.amazon.com/autoscaling/application/userguide/step-scaling-policy-overview.html) includes each lower bound and excludes its upper bound for scale-out. Scale-out cooldown is 30 seconds; scale-in cooldown remains 60 seconds.
 
 | Visible count | Relative interval | Action |
 | --- | --- | --- |
-| 0–50 | Below threshold | No scale-out |
-| 51–200 | [0, 150) | Add one |
-| 201–500 | [150, 450) | Add two |
-| 501 and above | [450, infinity) | Add four, capped at five |
+| 0–19 | Below threshold | No scale-out |
+| 20–99 | [0, 80) | Add one |
+| 100–299 | [80, 280) | Add two |
+| 300 and above | [280, infinity) | Add four, capped at five |
 
 The idle alarm sums the maximum waiting and maximum in-flight counts. It requires three evaluated one-minute samples at zero. An incomplete pair is dropped from the expression. Missing data is nonbreaching. Delayed publication can postpone decisions, and evaluation may use prior real samples. Each scale-in subtracts one task down to the active minimum. An empty waiting queue alone is unsafe because a worker may have received a message and still be writing its thumbnail.
 
