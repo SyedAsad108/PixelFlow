@@ -6,6 +6,7 @@ import type {
   Metrics,
   Page,
   Ticket,
+  Transform,
   TransferResult,
 } from "./types";
 export type Transfer = (index: number, percent: number) => void;
@@ -19,15 +20,17 @@ export interface Client {
     uploadedIds: string[],
     failedIds: string[],
   ): Promise<Batch>;
+  retry?(id: string): Promise<ImageJob>;
   metrics(): Promise<Metrics>;
   health(): Promise<Health>;
-  media(job: ImageJob, original: boolean): Promise<Blob>;
+  media(job: ImageJob, original: boolean, variantId?: string): Promise<Blob>;
   transfer(
     files: Prepared[],
     key: string,
     batch: string | undefined,
     progress: Transfer,
     onSettled?: (result: TransferResult) => void,
+    transform?: Transform,
   ): Promise<Ticket[]>;
 }
 
@@ -36,16 +39,18 @@ export class ApiError extends Error {
     super(
       (
         {
+          400: "The request was rejected due to invalid input parameters.",
           401: "Your session has expired. Sign in again.",
           403: "You don’t have access to this resource.",
           404: "This image or batch is unavailable.",
-          409: "The job is still processing or this request conflicts with an existing upload.",
+          409: "The job cannot change state right now or conflicts with an existing upload.",
           410: "This thumbnail has expired.",
           413: "The image exceeds 25 MiB.",
           429: "Upload request limited. Check for existing uploads before retrying.",
+          500: "The backend encountered an unexpected error.",
           503: "Uploads or a required service are currently unavailable.",
         } as Record<number, string>
-      )[status] ?? "Request failed. Check your connection and try again.",
+      )[status] ?? `Request failed (HTTP ${status}). Check your connection and try again.`,
     );
   }
 }

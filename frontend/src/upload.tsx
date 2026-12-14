@@ -12,7 +12,9 @@ import { client, live } from "./adapter";
 import { ApiError } from "./client";
 import {
   active,
+  DEFAULT_TRANSFORM,
   failed,
+  formatTransformSummary,
   short,
   size,
   statusLabel,
@@ -20,6 +22,7 @@ import {
   type ImageJob,
   type LiveSample,
   type Metrics,
+  type Transform,
   type TransferResult,
   type WorkspaceSummary,
 } from "./types";
@@ -157,6 +160,12 @@ export function Upload({
   const [fileFilter, setFileFilter] = useState<
     "all" | "uploaded" | "failed" | "pending"
   >("all");
+  const [transformOpen, setTransformOpen] = useState(false);
+  const [formats, setFormats] = useState<("JPEG" | "PNG" | "WEBP")[]>(["JPEG"]);
+  const [sizes, setSizes] = useState<number[]>([300]);
+  const [quality, setQuality] = useState<number>(85);
+  const [resizeMode, setResizeMode] = useState<"contain" | "crop">("contain");
+  const [stripMetadata, setStripMetadata] = useState<boolean>(true);
   const input = useRef<HTMLInputElement>(null);
   const [batch, setBatch] = useState(
     () => sessionStorage.getItem("last-batch") ?? "",
@@ -238,10 +247,20 @@ export function Upload({
     const pendingIndices = snapshot.flatMap((f, index) =>
       !f.error && f.state !== "uploaded" ? [index] : [],
     );
+    const activeTransform: Transform | undefined =
+      formats.length === 1 &&
+      formats[0] === "JPEG" &&
+      sizes.length === 1 &&
+      sizes[0] === 300 &&
+      quality === 85 &&
+      resizeMode === "contain" &&
+      stripMetadata
+        ? undefined
+        : { formats, sizes, quality, resizeMode, stripMetadata };
     const chunks: { keySlot: string; indices: number[] }[] = [];
     for (let offset = 0; offset < pendingIndices.length; offset += CHUNK_SIZE) {
       const indices = pendingIndices.slice(offset, offset + CHUNK_SIZE);
-      const slot = retryFailedOnly ? `retry-${Date.now()}-${offset}` : `chunk-${offset}`;
+      const slot = `${retryFailedOnly ? "retry" : "chunk"}-${indices[0]}-${indices[indices.length - 1]}-${indices.length}`;
       chunks.push({ keySlot: slot, indices });
     }
 
@@ -379,6 +398,7 @@ export function Upload({
           (res) => {
             settled = res;
           },
+          activeTransform,
         );
         totalReservedInGroup += chunk.indices.length;
         const finalRes: TransferResult = settled ?? {
@@ -601,6 +621,139 @@ export function Upload({
                 ? `${metrics.series.memoryPercent.points.at(-1)!.value.toFixed(1)}%`
                 : "—"}
             </span>
+          )}
+        </div>
+        <div className="transform-panel">
+          <div className="transform-head">
+            <div>
+              <strong>Output derivatives</strong>
+              <span className="muted ml-2">
+                {formatTransformSummary({ formats, sizes, quality, resizeMode, stripMetadata })}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                className="pill-filter"
+                disabled={busy}
+                onClick={() => {
+                  setFormats(["JPEG", "WEBP"]);
+                  setSizes([150, 400, 800]);
+                  setTransformOpen(true);
+                }}
+              >
+                Multi-variant preset (150/400/800)
+              </button>
+              <button
+                type="button"
+                className="pill-filter"
+                aria-expanded={transformOpen}
+                onClick={() => setTransformOpen((v) => !v)}
+              >
+                {transformOpen ? "Hide options" : "Customize outputs"}
+              </button>
+            </div>
+          </div>
+          {transformOpen && (
+            <div className="transform-grid">
+              <div className="transform-group">
+                <span>Formats</span>
+                <div className="flex gap-2 flex-wrap">
+                  {(["JPEG", "PNG", "WEBP"] as const).map((fmt) => {
+                    const selected = formats.includes(fmt);
+                    return (
+                      <button
+                        key={fmt}
+                        type="button"
+                        disabled={busy || (selected && formats.length === 1)}
+                        className={"pill-filter" + (selected ? " active" : "")}
+                        onClick={() =>
+                          setFormats((prev) =>
+                            prev.includes(fmt)
+                              ? prev.filter((x) => x !== fmt)
+                              : [...prev, fmt],
+                          )
+                        }
+                      >
+                        {fmt}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="transform-group">
+                <span>Sizes (px)</span>
+                <div className="flex gap-2 flex-wrap">
+                  {[150, 300, 400, 800].map((edge) => {
+                    const selected = sizes.includes(edge);
+                    return (
+                      <button
+                        key={edge}
+                        type="button"
+                        disabled={busy || (selected && sizes.length === 1)}
+                        className={"pill-filter" + (selected ? " active" : "")}
+                        onClick={() =>
+                          setSizes((prev) =>
+                            prev.includes(edge)
+                              ? prev.filter((x) => x !== edge)
+                              : [...prev, edge].sort((a, b) => a - b),
+                          )
+                        }
+                      >
+                        {edge}px
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <label className="transform-group">
+                <span>Quality ({quality})</span>
+                <input
+                  type="range"
+                  min={50}
+                  max={100}
+                  step={5}
+                  disabled={busy}
+                  value={quality}
+                  onChange={(e) => setQuality(Number(e.target.value))}
+                />
+              </label>
+              <label className="transform-group">
+                <span>Resize mode</span>
+                <select
+                  aria-label="Resize mode"
+                  disabled={busy}
+                  value={resizeMode}
+                  onChange={(e) => setResizeMode(e.target.value as "contain" | "crop")}
+                >
+                  <option value="contain">Contain (fit aspect ratio)</option>
+                  <option value="crop">Crop (square cover)</option>
+                </select>
+              </label>
+              <label className="transform-check">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={stripMetadata}
+                  onChange={(e) => setStripMetadata(e.target.checked)}
+                />
+                <span>Strip EXIF metadata</span>
+              </label>
+              <button
+                type="button"
+                className="pill-filter"
+                disabled={busy}
+                onClick={() => {
+                  setFormats(DEFAULT_TRANSFORM.formats as ("JPEG" | "PNG" | "WEBP")[]);
+                  setSizes(DEFAULT_TRANSFORM.sizes ?? [300]);
+                  setQuality(DEFAULT_TRANSFORM.quality ?? 85);
+                  setResizeMode(DEFAULT_TRANSFORM.resizeMode ?? "contain");
+                  setStripMetadata(DEFAULT_TRANSFORM.stripMetadata ?? true);
+                }}
+              >
+                Reset default
+              </button>
+            </div>
           )}
         </div>
         {!admitted && (

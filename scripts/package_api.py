@@ -58,7 +58,8 @@ def package():
                 "-S",
                 "-c",
                 "import sys; sys.path.insert(0,sys.argv[1]); from backend.api import "
-                "handler, ROUTES; assert callable(handler) and len(ROUTES)==11",
+                "handler, ROUTES; from backend.observer import handler as obs; "
+                "assert callable(handler) and callable(obs) and len(ROUTES)==13",
                 tmp,
             ],
             check=True,

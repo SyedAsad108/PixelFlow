@@ -1,5 +1,5 @@
 import { ApiError, type Client, type Prepared, type Transfer } from "./client";
-import type { ImageJob, Ticket, Page, Health, Metrics, Batch } from "./types";
+import type { ImageJob, Ticket, Page, Health, Metrics, Batch, Transform } from "./types";
 
 const PUT_CONCURRENCY = 8;
 const API_CONCURRENCY = 4;
@@ -102,11 +102,12 @@ export function httpClient(
     }
     throw new ApiError(503);
   }
-  async function media(job: ImageJob, original: boolean) {
+  async function media(job: ImageJob, original: boolean, variantId?: string) {
     if (original) throw Error("No original is stored in this browser.");
+    const query = variantId ? `?variant=${encodeURIComponent(variantId)}` : "";
     for (let n = 0; n < 2; n++) {
       const d = await api<{ url: string; expiresAt: string }>(
-        "/images/" + encodeURIComponent(job.imageId) + "/thumbnail",
+        "/images/" + encodeURIComponent(job.imageId) + "/thumbnail" + query,
       );
       if (Date.parse(d.expiresAt) <= Date.now()) continue;
       const res = await fetch(checked(d.url), {
@@ -118,7 +119,8 @@ export function httpClient(
       });
       if (res.status === 403) continue;
       if (!res.ok) throw new ApiError(res.status);
-      if (res.headers.get("Content-Type")?.split(";")[0] !== "image/jpeg")
+      const ctype = res.headers.get("Content-Type")?.split(";")[0];
+      if (!ctype || !["image/jpeg", "image/png", "image/webp"].includes(ctype))
         throw Error("Unexpected thumbnail format.");
       return res.blob();
     }
@@ -132,15 +134,26 @@ export function httpClient(
     batch: string | undefined,
     progress: Transfer,
     onSettled?: (result: import("./types").TransferResult) => void,
+    transform?: Transform,
   ) {
     const single = files.length === 1 && !batch;
     const reserve = async () =>
       single
-        ? [await api<Ticket>("/images/upload-url", files[0].info, key)]
+        ? [
+            await api<Ticket>(
+              "/images/upload-url",
+              transform ? { ...files[0].info, transform } : files[0].info,
+              key,
+            ),
+          ]
         : (
             await api<{ items: Ticket[] }>(
               "/uploads/batch",
-              { files: files.map((f) => f.info), batchId: batch },
+              {
+                files: files.map((f) => f.info),
+                batchId: batch,
+                ...(transform ? { transform } : {}),
+              },
               key,
             )
           ).items;
@@ -300,6 +313,8 @@ export function httpClient(
         },
         "confirm-" + crypto.randomUUID(),
       ),
+    retry: (id) =>
+      api<ImageJob>("/failures/" + encodeURIComponent(id) + "/retry", {}),
     detail,
     media,
     transfer,

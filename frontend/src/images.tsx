@@ -58,14 +58,14 @@ export function Dialog({
     </dialog>
   );
 }
-function usePreview(job: ImageJob, original: boolean) {
+function usePreview(job: ImageJob, original: boolean, variantId?: string) {
   const [src, set] = useState<string>();
   useEffect(() => {
     if (!original && job.status !== "COMPLETED") return;
     let disposed = false,
       url = "";
     client
-      .media(job, original)
+      .media(job, original, variantId)
       .then((blob) => {
         if (!disposed) {
           url = URL.createObjectURL(blob);
@@ -79,17 +79,19 @@ function usePreview(job: ImageJob, original: boolean) {
       disposed = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [job.imageId, job.status, original]);
+  }, [job.imageId, job.status, original, variantId]);
   return src;
 }
 function Preview({
   job,
   original = false,
+  variantId,
 }: {
   job: ImageJob;
   original?: boolean;
+  variantId?: string;
 }) {
-  const src = usePreview(job, original);
+  const src = usePreview(job, original, variantId);
   const [broken, set] = useState(false);
   return (
     <div className="preview">
@@ -119,18 +121,41 @@ export function Badge({ job }: { job: ImageJob }) {
     </span>
   );
 }
-export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
-  const thumb = usePreview(job, false);
+export function Detail({
+  job,
+  close,
+  refresh,
+}: {
+  job: ImageJob;
+  close: () => void;
+  refresh?: () => void;
+}) {
+  const variantList = Object.values(job.variants ?? {});
+  const [selectedVariant, setSelectedVariant] = useState<string | undefined>(
+    () => variantList[0]?.variantId,
+  );
+  const activeVariant = variantList.find((v) => v.variantId === selectedVariant);
+  const thumb = usePreview(job, false, activeVariant?.variantId);
+  const [retrying, setRetrying] = useState(false);
+  const [retryMsg, setRetryMsg] = useState("");
+  const [downloadingAll, setDownloadingAll] = useState(false);
   const complete = job.status === "COMPLETED";
+  const shownWidth = activeVariant?.width ?? job.thumbnailWidth;
+  const shownHeight = activeVariant?.height ?? job.thumbnailHeight;
+  const shownSize = activeVariant?.size ?? job.thumbnailSize;
+  const shownFormat = activeVariant?.format ?? job.thumbnailFormat ?? "JPEG";
   const stats: Record<string, string | number> = {
     "Original dimensions": dimensions(job.originalWidth, job.originalHeight),
     "Original size": size(job.originalSize),
-    "Thumbnail dimensions": dimensions(job.thumbnailWidth, job.thumbnailHeight),
-    "Thumbnail size": size(job.thumbnailSize),
+    [`${shownFormat} dimensions`]: dimensions(shownWidth, shownHeight),
+    [`${shownFormat} size`]: size(shownSize),
     "Size reduction":
-      job.thumbnailSize && job.originalSize
-        ? ((1 - job.thumbnailSize / job.originalSize) * 100).toFixed(1) + "%"
+      shownSize && job.originalSize
+        ? ((1 - shownSize / job.originalSize) * 100).toFixed(1) + "%"
         : "—",
+    ...(job.totalOutputBytes
+      ? { "All variants total": size(job.totalOutputBytes) }
+      : {}),
     "Processing time":
       job.processingTimeMs != null ? job.processingTimeMs + " ms" : "—",
     Worker: job.worker ?? "Not reported",
@@ -142,11 +167,61 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
   };
   if (failed(job)) {
     stats["Error category"] = job.errorCode ?? "Unknown";
-    stats["DLQ status"] = job.dlq ?? "Not reported";
+    stats["Failure type"] = job.failureType ?? "OPERATIONAL";
+    stats["Manual retries"] = job.manualRetryCount ?? 0;
+    stats["DLQ status"] = job.dlqArchivedAt
+      ? `Archived · ${stamp(job.dlqArchivedAt)}`
+      : (job.dlq ?? "Not reported");
   }
+  const canRetry =
+    Boolean(client.retry) &&
+    job.status === "FAILED" &&
+    job.failureType !== "PERMANENT" &&
+    (job.manualRetryCount ?? 0) < 3;
+
+  const triggerRetry = async () => {
+    if (!client.retry) return;
+    setRetrying(true);
+    setRetryMsg("");
+    try {
+      await client.retry(job.imageId);
+      setRetryMsg("Job queued for retry. Worker capacity will reprocess shortly.");
+      refresh?.();
+    } catch (e) {
+      setRetryMsg(e instanceof Error ? e.message : "Could not queue retry.");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const downloadAllVariants = async () => {
+    if (!variantList.length) return;
+    setDownloadingAll(true);
+    try {
+      const base = job.filename.replace(/\.[^.]+$/, "");
+      for (const variant of variantList) {
+        const blob = await client.media(job, false, variant.variantId);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${base}-${variant.variantId}.${variant.format === "JPEG" ? "jpg" : variant.format.toLowerCase()}`;
+        a.click();
+        URL.revokeObjectURL(url);
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    } finally {
+      setDownloadingAll(false);
+    }
+  };
+
+  const ext = shownFormat === "JPEG" ? "jpg" : shownFormat.toLowerCase();
+  const downloadFilename = activeVariant
+    ? `${job.filename.replace(/\.[^.]+$/, "")}-${activeVariant.variantId}.${ext}`
+    : `${job.filename.replace(/\.[^.]+$/, "")}-thumb.${ext}`;
+
   return (
     <Dialog title={job.filename} close={close}>
-      <div className="flex gap-2 items-center">
+      <div className="flex gap-2 items-center flex-wrap">
         <Badge job={job} />
         <span className="muted">
           {live
@@ -155,11 +230,49 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
               ? "Browser processing"
               : "Local demo"}
         </span>
+        {variantList.length > 1 && (
+          <span className="scope-badge active">{variantList.length} variants</span>
+        )}
       </div>
+      {variantList.length > 0 && (
+        <div className="variant-tabs" role="tablist" aria-label="Generated output variants">
+          {variantList.map((variant) => (
+            <button
+              key={variant.variantId}
+              type="button"
+              role="tab"
+              aria-selected={selectedVariant === variant.variantId}
+              className={
+                "pill-filter" + (selectedVariant === variant.variantId ? " active" : "")
+              }
+              onClick={() => setSelectedVariant(variant.variantId)}
+            >
+              {variant.format} {variant.maxEdge}px ({size(variant.size)})
+            </button>
+          ))}
+        </div>
+      )}
       {failed(job) ? (
-        <p role="alert" className="notice red mt-4">
-          {errText(job.errorCode)}
-        </p>
+        <div className="mt-4">
+          <p role="alert" className="notice red">
+            {errText(job.errorCode)}
+          </p>
+          {retryMsg && (
+            <p role="status" className="notice mt-3">
+              {retryMsg}
+            </p>
+          )}
+          {canRetry && (
+            <button
+              type="button"
+              className="secondary mt-3"
+              disabled={retrying}
+              onClick={() => void triggerRetry()}
+            >
+              {retrying ? "Queuing retry…" : "Retry failed job"}
+            </button>
+          )}
+        </div>
       ) : (
         <div className="previews">
           {!live && (
@@ -169,8 +282,8 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
             </figure>
           )}
           <figure>
-            <Preview job={job} />
-            <figcaption>JPEG thumbnail</figcaption>
+            <Preview job={job} variantId={activeVariant?.variantId} />
+            <figcaption>{shownFormat} derivative</figcaption>
           </figure>
         </div>
       )}
@@ -186,14 +299,25 @@ export function Detail({ job, close }: { job: ImageJob; close: () => void }) {
       <p className="mono break-all mt-2">Batch ID · {job.batchId}</p>
       {complete &&
         (thumb ? (
-          <a
-            className="primary mt-5"
-            href={thumb}
-            download={job.filename.replace(/\.[^.]+$/, "") + "-thumb.jpg"}
-          >
-            <Download />
-            Download thumbnail
-          </a>
+          <div className="flex gap-3 flex-wrap mt-5">
+            <a className="primary" href={thumb} download={downloadFilename}>
+              <Download />
+              {activeVariant ? `Download ${shownFormat} (${activeVariant.maxEdge}px)` : "Download thumbnail"}
+            </a>
+            {variantList.length > 1 && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={downloadingAll}
+                onClick={() => void downloadAllVariants()}
+              >
+                <Download />
+                {downloadingAll
+                  ? "Downloading…"
+                  : `Download all (${variantList.length})`}
+              </button>
+            )}
+          </div>
         ) : (
           <p className="muted mt-4">
             {thumb === "" ? "Thumbnail unavailable." : "Preparing download…"}
@@ -378,7 +502,7 @@ export function Gallery({
                 <small>{errText(j.errorCode)}</small>
                 <small>
                   {stamp(j.failedAt)} · {j.attempts} attempts · Batch{" "}
-                  {short(j.batchId)}
+                  {short(j.batchId)} · {j.failureType ?? "OPERATIONAL"}
                 </small>
               </span>
               <Badge job={j} />

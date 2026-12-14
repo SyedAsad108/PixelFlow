@@ -20,6 +20,7 @@ import {
   active,
   failed,
   short,
+  size,
   stamp,
   time,
   type ImageJob,
@@ -1357,6 +1358,75 @@ export function Monitoring({
           color="#fb7185"
         />
       </div>
+
+      {(m.reliability || (m.alarms && m.alarms.length > 0)) && (
+        <div className="pair">
+          {m.reliability && (
+            <section className="card pad">
+              <h2>Reliability &amp; compression savings</h2>
+              <p className="muted mt-1">
+                30-minute CloudWatch worker log metric filters and payload efficiency
+              </p>
+              <div className="scope-metrics-grid mt-4">
+                <div className="scope-cell">
+                  <span>Retries</span>
+                  <strong>{m.reliability.retries.toLocaleString()}</strong>
+                </div>
+                <div className="scope-cell">
+                  <span>Duplicates skipped</span>
+                  <strong>{m.reliability.duplicateEvents.toLocaleString()}</strong>
+                </div>
+                <div className="scope-cell">
+                  <span>Lease conflicts</span>
+                  <strong>{m.reliability.leaseConflicts.toLocaleString()}</strong>
+                </div>
+                <div className="scope-cell">
+                  <span>Leases recovered</span>
+                  <strong>{m.reliability.leaseRecoveries.toLocaleString()}</strong>
+                </div>
+                <div className="scope-cell">
+                  <span>Graceful releases</span>
+                  <strong>{m.reliability.workerInterruptions.toLocaleString()}</strong>
+                </div>
+                <div className="scope-cell tone-green">
+                  <span>Bytes saved</span>
+                  <strong>{size(m.reliability.compressionSavedBytes)}</strong>
+                </div>
+              </div>
+            </section>
+          )}
+          {m.alarms && m.alarms.length > 0 && (
+            <section className="card pad">
+              <h2>CloudWatch alarms &amp; incidents</h2>
+              <p className="muted mt-1">
+                Real-time infrastructure alarm states routed to SNS operations topic
+              </p>
+              <div className="mt-4">
+                {m.alarms.map((alarm) => (
+                  <div key={alarm.name} className="alarm-row">
+                    <div className="min-w-0">
+                      <strong className="block truncate">{alarm.name}</strong>
+                      <small className="block truncate">{alarm.reason}</small>
+                    </div>
+                    <span
+                      className={
+                        "alarm-pill " +
+                        (alarm.state === "ALARM"
+                          ? "is-alarm"
+                          : alarm.state === "OK"
+                            ? "is-ok"
+                            : "is-pending")
+                      }
+                    >
+                      {alarm.state}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }

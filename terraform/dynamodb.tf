@@ -52,4 +52,16 @@ resource "aws_dynamodb_table" "jobs" {
       key_type       = "HASH"
     }
   }
+
+  point_in_time_recovery {
+    enabled = var.enable_dynamodb_pitr
+  }
+
+  dynamic "server_side_encryption" {
+    for_each = var.enable_kms_cmk ? [1] : []
+    content {
+      enabled     = true
+      kms_key_arn = local.kms_key_arn
+    }
+  }
 }

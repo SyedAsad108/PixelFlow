@@ -66,16 +66,44 @@ class Transfers:
             },
         )
 
-    def download(self, job, now):
+    def download(self, job, now, variant_id=None):
         require(job["status"] == "COMPLETED", 409, "THUMBNAIL_NOT_READY")
-        key = thumbnail_key(job["originalKey"])
-        require(
-            job.get("thumbnailBucket") == self.output
-            and job.get("thumbnailKey") == key
-            and image_id(job["originalKey"]) == job["imageId"],
-            409,
-            "OBJECT_MISMATCH",
-        )
+        require(image_id(job["originalKey"]) == job["imageId"], 409, "OBJECT_MISMATCH")
+        if variant_id is not None:
+            variants = job.get("variants")
+            variant = variants.get(variant_id) if isinstance(variants, dict) else None
+            if not isinstance(variant, dict):
+                raise Problem(404, "VARIANT_NOT_FOUND")
+            key = variant.get("key", "")
+            expected_type = variant.get("contentType", "")
+            require(
+                variant.get("bucket") == self.output
+                and key.startswith(f"thumbnails/{job['imageId']}/")
+                and expected_type in {"image/jpeg", "image/png", "image/webp"},
+                409,
+                "OBJECT_MISMATCH",
+            )
+            allowed_types = {expected_type}
+        elif isinstance(job.get("variants"), dict) and job.get("variants"):
+            key = job.get("thumbnailKey") or thumbnail_key(job["originalKey"])
+            require(
+                job.get("thumbnailBucket") == self.output
+                and (
+                    key == thumbnail_key(job["originalKey"])
+                    or key.startswith(f"thumbnails/{job['imageId']}/")
+                ),
+                409,
+                "OBJECT_MISMATCH",
+            )
+            allowed_types = {"image/jpeg", "image/png", "image/webp"}
+        else:
+            key = thumbnail_key(job["originalKey"])
+            require(
+                job.get("thumbnailBucket") == self.output and job.get("thumbnailKey") == key,
+                409,
+                "OBJECT_MISMATCH",
+            )
+            allowed_types = {"image/jpeg"}
         params = {"Bucket": self.output, "Key": key}
         try:
             obj = self.s3.head_object(**params)
@@ -83,7 +111,7 @@ class Transfers:
             if exc.response["Error"]["Code"] in {"404", "NoSuchKey", "NotFound"}:
                 raise Problem(410, "THUMBNAIL_EXPIRED") from None
             raise
-        require(obj.get("ContentType") == "image/jpeg" and obj["ContentLength"] > 0, 409, "OBJECT_MISMATCH")
+        require(obj.get("ContentType") in allowed_types and obj["ContentLength"] > 0, 409, "OBJECT_MISMATCH")
         url = self.s3.generate_presigned_url("get_object", Params=params, ExpiresIn=120)
         require(url.startswith("https://"), 503, "SIGNING_UNAVAILABLE")
         return {"url": url, "expiresAt": iso(now + 120)}

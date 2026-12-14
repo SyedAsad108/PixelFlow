@@ -14,7 +14,7 @@ def test_openapi_contract_and_dispatch_agree(contract):
     routes = {
         f"{method.upper()} {path}" for path, operations in contract["paths"].items() for method in operations
     }
-    assert routes == ROUTES and len(routes) == 11
+    assert routes == ROUTES and len(routes) == 13
     assert contract["security"] == [{"jwt": ["pixelflow/images"]}]
     assert contract["paths"]["/metrics"]["get"]["security"] == [{"jwt": ["pixelflow/metrics"]}]
 

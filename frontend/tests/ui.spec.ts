@@ -416,3 +416,39 @@ test("current batch metrics stay strictly separated from overall workspace total
     page.getByLabel("Autoscaling policy details"),
   ).toContainText("SQS visible ≥ 20");
 });
+
+test("multi-variant preset generates formats/sizes and failures distinguish permanent vs operational retry", async ({
+  page,
+}) => {
+  await visit(page, "upload");
+  await page.getByRole("button", { name: "Multi-variant preset (150/400/800)" }).click();
+  await page.locator("input[type=file]").setInputFiles(photo("preset.jpg"));
+  await page.getByRole("button", { name: "Upload 1 image" }).click();
+  await expect(page.getByText("1 of 1 processed · 0 failed")).toBeVisible();
+  await page.getByRole("button", { name: /preset\.jpg/ }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("6 variants")).toBeVisible();
+  await expect(dialog.getByRole("tab", { name: /WEBP 800px/ })).toBeVisible();
+  await dialog.getByRole("tab", { name: /WEBP 800px/ }).click();
+  await expect(dialog.getByRole("link", { name: "Download WEBP (800px)" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await visit(page, "failures");
+  await page.getByRole("button", { name: /damaged-scan\.jpg/ }).click();
+  await expect(page.getByRole("dialog").getByText("PERMANENT", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: "Retry failed job" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: /transient-timeout-upload\.jpg/ }).click();
+  const opDialog = page.getByRole("dialog");
+  await expect(opDialog.getByText("OPERATIONAL", { exact: true })).toBeVisible();
+  await opDialog.getByRole("button", { name: "Retry failed job" }).click();
+  await expect(opDialog.getByText(/Job queued for retry/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await visit(page, "monitoring");
+  await expect(page.getByText("Reliability & compression savings")).toBeVisible();
+  await expect(page.getByText("CloudWatch alarms & incidents")).toBeVisible();
+});

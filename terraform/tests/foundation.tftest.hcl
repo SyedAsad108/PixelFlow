@@ -381,7 +381,7 @@ run "api_opt_in" {
   }
   assert {
     condition = (
-      length(aws_apigatewayv2_route.images) == 11 &&
+      length(aws_apigatewayv2_route.images) == 13 &&
       alltrue([for route in aws_apigatewayv2_route.images : route.authorization_type == "JWT"]) &&
       one(aws_apigatewayv2_route.images["GET /metrics"].authorization_scopes) == "pixelflow/metrics" &&
       one(aws_cognito_user_pool.users["api"].admin_create_user_config).allow_admin_create_user_only &&

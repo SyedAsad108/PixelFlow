@@ -737,6 +737,7 @@ function App() {
           key={selected.imageId}
           job={selected}
           close={() => choose("")}
+          refresh={refresh}
         />
       )}
       {!live && settings && (

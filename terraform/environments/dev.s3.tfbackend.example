@@ -1,0 +1,7 @@
+# Partial S3 remote state backend configuration for dev (pass via terraform init -backend-config=...)
+bucket              = "pixelflow-state-3e859613ce2c2181"
+region              = "ap-south-1"
+key                 = "dev/terraform.tfstate"
+encrypt             = true
+use_lockfile        = true
+allowed_account_ids = ["184375956977"]

@@ -1,0 +1,240 @@
+name: PixelFlow Release Pipeline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'backend/**'
+      - 'terraform/**'
+      - 'scripts/**'
+      - '.github/workflows/release-pipeline.yml'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target (dev only or full dev -> prod digest promotion)
+        type: choice
+        default: full
+        options: [dev, full]
+      rehearse_functional:
+        description: Inject post-deploy functional smoke failure to rehearse Rollback B (dev only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_EC2_METADATA_DISABLED: 'true'
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build_and_scan:
+    needs: ci
+    if: >-
+      (github.event_name == 'push' && vars.AUTO_DEV_RELEASE_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' && vars.WORKER_RELEASE_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      config_digest: ${{ steps.check.outputs.config_digest }}
+      archive_hash: ${{ steps.check.outputs.archive_hash }}
+      sbom_hash: ${{ steps.check.outputs.sbom_hash }}
+      start_time: ${{ steps.meta.outputs.start_time }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: meta
+        run: echo "start_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Build once, verify runtime probe, scan with Trivy, and export CycloneDX SBOM
+        id: check
+        env:
+          SBOM_OUTPUT: ${{ runner.temp }}/worker-sbom.cdx.json
+        run: python3 scripts/check_image.py "$GITHUB_SHA" "$RUNNER_TEMP/worker.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/worker.tar
+            ${{ runner.temp }}/worker-sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  dev_deploy:
+    needs: build_and_scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: dev
+    concurrency:
+      group: pixelflow-release-dev
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    outputs:
+      image_digest: ${{ steps.publish_dev.outputs.image_digest }}
+      image_uri: ${{ steps.publish_dev.outputs.image_uri }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r worker/requirements.lock
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/bundle
+      - name: Verify archive integrity and load scanned image
+        env:
+          ARCHIVE_HASH: ${{ needs.build_and_scan.outputs.archive_hash }}
+        run: |
+          cd "$RUNNER_TEMP/bundle"
+          printf '%s  worker.tar\n' "$ARCHIVE_HASH" | sha256sum --check -
+          docker load --input worker.tar
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.DEV_RELEASE_ROLE_ARN }}
+          aws-region: ap-south-1
+          role-session-name: pixelflow-dev-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 2400
+          mask-aws-account-id: true
+      - uses: sigstore/cosign-installer@34555079438f90f6f512925882cb596b1f8236f5 # v3.8.0
+        if: vars.ENABLE_COSIGN == 'true'
+      - name: Publish immutable tag, sign digest, roll ECS with smoke verification and automatic rollback
+        id: publish_dev
+        env:
+          TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
+          SCANNED_DIGEST: ${{ needs.build_and_scan.outputs.config_digest }}
+          RELEASE_ENVIRONMENT: dev
+          RELEASE_REPORT_PATH: ${{ runner.temp }}/release-report-dev.json
+          REHEARSE_FUNCTIONAL: ${{ github.event.inputs.rehearse_functional || 'false' }}
+          ENABLE_COSIGN: ${{ vars.ENABLE_COSIGN || 'false' }}
+        run: |
+          python - << 'PY'
+          import os, boto3
+          from scripts import release_worker as rw
+          account = os.environ["TARGET_ACCOUNT"]
+          sha = os.environ["GITHUB_SHA"]
+          ecr = boto3.client("ecr", region_name="ap-south-1")
+          repo = f"{account}.dkr.ecr.ap-south-1.amazonaws.com/pixelflow-dev-worker"
+          image_uri = rw.publish(ecr, repo, sha, os.environ["SCANNED_DIGEST"])
+          digest = image_uri.split("@", 1)[1]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(f"image_uri={image_uri}", file=out)
+              print(f"image_digest={digest}", file=out)
+          PY
+          if [ "$ENABLE_COSIGN" = "true" ]; then
+            cosign sign --yes "${{ steps.publish_dev.outputs.image_uri }}"
+            cosign verify --certificate-identity-regexp="https://github.com/SyedAsad108/PixelFlow/.*" --certificate-oidc-issuer="https://token.actions.githubusercontent.com" "${{ steps.publish_dev.outputs.image_uri }}"
+          fi
+          CUR_REV="$(aws ecs describe-services --cluster pixelflow-dev --services pixelflow-dev-worker --query 'services[0].taskDefinition' --output text | awk -F: '{print $NF}')"
+          IMG="${{ steps.publish_dev.outputs.image_uri }}"
+          NEW_REV="$(CUR_REV="$CUR_REV" IMG="$IMG" python - << 'PY'
+          import os, boto3, scripts.release_worker as rw
+          ecs = boto3.client("ecs", region_name="ap-south-1")
+          doc = ecs.describe_task_definition(taskDefinition=f"pixelflow-dev-worker:{os.environ['CUR_REV']}", include=["TAGS"])
+          payload = rw.revision(doc, os.environ["IMG"])
+          print(ecs.register_task_definition(**payload)["taskDefinition"]["revision"])
+          PY
+          )"
+          echo "PREVIOUS=$CUR_REV" >> "$GITHUB_ENV"
+          echo "CANDIDATE=$NEW_REV" >> "$GITHUB_ENV"
+      - name: Execute dev deploy, functional smoke check, and auto-rollback guard
+        if: env.CANDIDATE != ''
+        env:
+          TARGET_ACCOUNT: ${{ secrets.WORKER_ACCOUNT_ID }}
+          OPERATION: deploy
+          APPROVED_MANIFEST: ${{ steps.publish_dev.outputs.image_digest }}
+          APPROVED_CONFIG: ${{ needs.build_and_scan.outputs.config_digest }}
+          RELEASE_ENVIRONMENT: dev
+          RELEASE_REPORT_PATH: ${{ runner.temp }}/release-report-dev.json
+          REHEARSE_FUNCTIONAL: ${{ github.event.inputs.rehearse_functional || 'false' }}
+          FUNCTIONAL_SMOKE_CMD: python -m scripts.smoke_test --mode direct --scale-if-zero --report-out "$RUNNER_TEMP/smoke-dev.json"
+        run: python -m scripts.release_worker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-evidence-dev-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release-report-dev.json
+            ${{ runner.temp }}/smoke-dev.json
+          retention-days: 30
+
+  prod_promote:
+    needs: [build_and_scan, dev_deploy]
+    if: >-
+      (github.event.inputs.target != 'dev') &&
+      (vars.PROD_RELEASE_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: production
+    concurrency:
+      group: pixelflow-release-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: --require-hashes -r worker/requirements.lock
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.PROD_RELEASE_ROLE_ARN }}
+          aws-region: ap-south-1
+          role-session-name: pixelflow-prod-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 2400
+          mask-aws-account-id: true
+      - uses: sigstore/cosign-installer@34555079438f90f6f512925882cb596b1f8236f5 # v3.8.0
+        if: vars.ENABLE_COSIGN == 'true'
+      - name: Verify identical digest signature and promote to production without rebuilding
+        env:
+          PROMOTED_IMAGE: ${{ needs.dev_deploy.outputs.image_uri }}
+          PROMOTED_DIGEST: ${{ needs.dev_deploy.outputs.image_digest }}
+          RELEASE_ENVIRONMENT: prod
+          RELEASE_REPORT_PATH: ${{ runner.temp }}/release-report-prod.json
+          ENABLE_COSIGN: ${{ vars.ENABLE_COSIGN || 'false' }}
+        run: |
+          if [ "$ENABLE_COSIGN" = "true" ]; then
+            cosign verify --certificate-identity-regexp="https://github.com/SyedAsad108/PixelFlow/.*" --certificate-oidc-issuer="https://token.actions.githubusercontent.com" "$PROMOTED_IMAGE"
+          fi
+          python - << 'PY'
+          import os, boto3, scripts.release_worker as rw
+          rw.CLUSTER = "pixelflow-prod"
+          rw.SERVICE = "pixelflow-prod-worker"
+          ecs = boto3.client("ecs", region_name="ap-south-1")
+          logs = boto3.client("logs", region_name="ap-south-1")
+          cur = ecs.describe_services(cluster=rw.CLUSTER, services=[rw.SERVICE])["services"][0]["taskDefinition"]
+          prev_doc = ecs.describe_task_definition(taskDefinition=cur, include=["TAGS"])
+          payload = rw.revision(prev_doc, os.environ["PROMOTED_IMAGE"])
+          new_doc = ecs.register_task_definition(**payload)
+          rw.roll(
+              ecs,
+              prev_doc["taskDefinition"],
+              new_doc["taskDefinition"],
+              logs=logs,
+              report_path=os.environ["RELEASE_REPORT_PATH"],
+          )
+          PY
+          python -m scripts.smoke_test --mode direct --cluster pixelflow-prod --service pixelflow-prod-worker --scale-if-zero --report-out "$RUNNER_TEMP/smoke-prod.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-evidence-prod-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/release-report-prod.json
+            ${{ runner.temp }}/smoke-prod.json
+          retention-days: 30

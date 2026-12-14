@@ -25,3 +25,26 @@ output "budget_name" {
 output "dynamodb_table" {
   value = aws_dynamodb_table.jobs.name
 }
+
+output "sns_alert_topic_arn" {
+  value = length(local.alerts) > 0 ? local.alerts[0] : null
+}
+
+output "kms_key_arn" {
+  value = local.kms_key_arn
+}
+
+output "networking_profile" {
+  value = var.networking_profile
+}
+
+output "scaling_configuration" {
+  value = {
+    mode             = var.worker_mode
+    strategy         = var.scaling_strategy
+    capacity_profile = var.capacity_profile
+    min_capacity     = local.minimum
+    max_capacity     = local.maximum
+    idle_periods     = var.idle_scale_in_periods
+  }
+}

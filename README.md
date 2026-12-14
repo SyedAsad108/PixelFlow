@@ -3,7 +3,9 @@
 [![PixelFlow CI](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SyedAsad108/PixelFlow/actions/workflows/ci.yml)
 
 **Live Website:** `https://pixelflow-dev-web-ae8b2ae7e6ad.s3.ap-south-1.amazonaws.com/index.html` (Mumbai · `ap-south-1`)  
-[5-Minute Demo Walkthrough](docs/demo-walkthrough.md) · [Technical Viva Guide](docs/viva-guide.md) · [Testing Matrix](docs/testing.md) · [Benchmarks](docs/benchmark-results.md) · [OpenAPI 3.1](backend/openapi.yaml)
+[Complete Knowledge Base (PDF)](docs/project-knowledge-base/PixelFlow_Complete_Knowledge_Base.pdf) · [Architecture & 13 ADRs](docs/architecture-decisions.md) · [FinOps Cost Estimate](docs/evaluation/cost-estimate.md) · [70-Mark Rubric](docs/evaluation/rubric-mapping.md) · [Demo Runbook](docs/demo-walkthrough.md) · [Viva Guide](docs/viva-guide.md) · [OpenAPI 3.1](backend/openapi.yaml)
+
+> **PixelFlow 2.0 Upgrade:** Adds single-build OIDC Dev->Prod CI/CD + functional `smoke_test.py` & Rollback B, `AUTO_ZERO` (`min=0`) & `backlog_per_worker` scaling, `ECONOMY`/`ISOLATED` VPC & optional KMS CMK profiles, `FARGATE_SPOT` burst capacity, environment-agnostic DLQ archival + classified retry, and configurable multi-variant (`JPEG`/`PNG`/`WEBP`, `150/400/800`, `contain`/`crop`) processing with partial-output crash recovery. See [docs/upgrade-progress.md](docs/upgrade-progress.md).
 
 ---
 
@@ -103,16 +105,16 @@ Root stacks:
 ### Offline Validation & Recreation Workflow
 
 ```powershell
-# 1. Package the 11-route Lambda zip & build UI assets
+# 1. Package the 13-route Lambda zip & build UI assets
 .\.venv\Scripts\python.exe scripts\package_api.py
 npm --prefix frontend ci; npm --prefix frontend run build
 
-# 2. Validate & run mocked Terraform suites across all roots
-foreach ($root in 'terraform', 'infra/site', 'infra/state') {
+# 2. Validate & run mocked Terraform suites across all 4 roots
+foreach ($root in 'terraform', 'infra/site', 'infra/state', 'infra/submission') {
   terraform "-chdir=$root" fmt -check -recursive
   terraform "-chdir=$root" init -backend=false -input=false -lockfile=readonly
   terraform "-chdir=$root" validate
-  terraform "-chdir=$root" test
+  if (Test-Path "$root/tests") { terraform "-chdir=$root" test }
 }
 ```
 
@@ -138,7 +140,8 @@ terraform -chdir=terraform apply "$env:LOCALAPPDATA\PixelFlow\dev\submission\rev
 
 | Workflow | Trigger | Security Controls & Gates |
 | --- | --- | --- |
-| [**PixelFlow CI**](.github/workflows/ci.yml) | Pull requests to `main`, pushes to `main` | Read-only token; enforces `pip check`, `ruff check`, `ruff format --check` (all 57 Python files), `mypy --explicit-package-bases` (all 57 Python files), `scripts/audit_evidence.py`, `222` pytest tests (`-W error`), `eslint`, `tsc`, OpenAPI schema diff check, Vite `--mode live` build manifest SHA-256 verification, Chrome Playwright E2E/WCAG (`23` specs), `terraform fmt/validate/test` (`40` tests), and Trivy worker container scan |
+| [**PixelFlow CI**](.github/workflows/ci.yml) | Pull requests to `main`, pushes to `main` | Read-only token; enforces `pip check`, `ruff check`, `ruff format --check` (`62` Python files), `mypy --explicit-package-bases` (`62` files), `scripts/security_scan.py`, `scripts/audit_evidence.py`, **`237`** pytest tests (`-W error`), `eslint`, `tsc`, OpenAPI schema diff check, Vite `--mode live` build manifest verification, Chrome Playwright E2E/WCAG (**`24`** specs), `terraform fmt/validate/test` (**`44`** tests across 4 roots), and Trivy worker container + CycloneDX SBOM scan |
+| [**Release Pipeline**](.github/workflows/release-pipeline.yml) | Path-filtered `main` push & `workflow_dispatch` | Single-build Docker -> Trivy CVE gate + SBOM -> ECR immutable push -> Cosign sign -> OIDC Dev deploy + `scripts/smoke_test.py` + Rollback B -> protected `production` approval promoting identical `@sha256` digest |
 | [**Release frontend**](.github/workflows/site.yml) | Protected `workflow_dispatch` on `main` | Verifies green `PixelFlow CI` on target SHA and `release.sha256` manifest hash; assumes `pixelflow-dev-site-publish` via OIDC (`job_workflow_ref` pinned), uploads verified immutable assets + `index.html`, and confirms live S3 bytes match SHA-256 |
 | [**Release worker**](.github/workflows/deploy.yml) | Protected `workflow_dispatch` on `main` | 3-stage explicit approval (`publish` -> `register` -> `deploy` / `rehearse`); scans image with Trivy, pushes immutable SHA tag to ECR, registers 25 MiB revision with ECS health check, updates service with circuit-breaker rollback verification and `scripts/session_policy.py` scoped STS session policies |
 
@@ -194,7 +197,7 @@ Archived Mumbai Phase 7 synthetic textured-JPEG benchmark results (`docs/benchma
 pixelflow/
 ├── .github/workflows/     # PixelFlow CI, Release frontend, Release worker (OIDC)
 ├── backend/               # HTTP API v2 Lambda handler, OpenAPI 3.1, signing, metrics
-├── docs/                  # Technical guides, viva prep, walkthrough, raw evidence archives
+├── docs/                  # Technical guides, viva knowledge base (project-knowledge-base/), raw evidence archives
 ├── frontend/              # React/TypeScript SPA, HTTP/demo adapters, Playwright E2E/WCAG
 ├── infra/                 # Terraform roots: site (CloudFront), state (S3 backend), submission (live web/OIDC)
 ├── load-testing/          # Synthetic datasets, benchmark runner, CloudWatch/HTML reporter

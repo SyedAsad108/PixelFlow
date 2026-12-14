@@ -18,6 +18,12 @@ def thumbnail_key(key: str) -> str:
     return f"thumbnails/{image_id(key)}.jpg"
 
 
+def variant_key(key: str, variant_id: str, extension: str, legacy_primary: bool = False) -> str:
+    if legacy_primary:
+        return thumbnail_key(key)
+    return f"thumbnails/{image_id(key)}/{variant_id}.{extension}"
+
+
 class Storage:
     def __init__(self, s3, source: str, target: str, account: str):
         if not source or not target or source == target:
@@ -44,18 +50,30 @@ class Storage:
                 raise OSError("Incomplete S3 download")
             return data
 
-    def upload(self, key: str, thumbnail: bytes) -> None:
+    def upload_variant(self, key: str, body: bytes, content_type: str = "image/jpeg") -> bool:
         # A dead worker may have written S3 before it could commit DynamoDB.
         # Reuse only a byte-identical result. Never clobber a competing writer.
-        checksum = b64encode(sha256(thumbnail).digest()).decode("ascii")
+        checksum = b64encode(sha256(body).digest()).decode("ascii")
         target = dict(Bucket=self.target, Key=key, ExpectedBucketOwner=self.account)
         try:
             self.s3.put_object(
-                **target, Body=thumbnail, ContentType="image/jpeg", IfNoneMatch="*", ChecksumSHA256=checksum
+                **target, Body=body, ContentType=content_type, IfNoneMatch="*", ChecksumSHA256=checksum
             )
+            return False
         except ClientError as exc:
             if exc.response["Error"]["Code"] not in ("PreconditionFailed", "412"):
                 raise
             existing = self.s3.head_object(**target, ChecksumMode="ENABLED")
-            if existing.get("ChecksumSHA256") != checksum or existing.get("ContentType") != "image/jpeg":
+            observed = existing.get("ChecksumSHA256")
+            if not observed:
+                hdr_hex = (
+                    existing.get("ResponseMetadata", {}).get("HTTPHeaders", {}).get("x-amz-content-sha256")
+                )
+                if isinstance(hdr_hex, str) and len(hdr_hex) == 64:
+                    observed = b64encode(bytes.fromhex(hdr_hex)).decode("ascii")
+            if observed != checksum or existing.get("ContentType") != content_type:
                 raise ValueError("Conflicting thumbnail already exists") from exc
+            return True
+
+    def upload(self, key: str, thumbnail: bytes, content_type: str = "image/jpeg") -> None:
+        self.upload_variant(key, thumbnail, content_type)

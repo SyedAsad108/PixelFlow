@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import time
+from typing import Any
 
 import boto3
 from botocore.config import Config
@@ -304,7 +305,24 @@ def recovery_target(ecs, baseline, new, deployment_id):
         time.sleep(5)
 
 
-def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
+def write_release_report(path, payload):
+    if not path:
+        return
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2)
+
+
+def roll(
+    ecs,
+    previous,
+    candidate,
+    *,
+    logs=None,
+    rehearse=False,
+    rehearse_functional=False,
+    smoke_fn=None,
+    report_path="",
+):
     old, new = (t["taskDefinitionArn"] for t in (previous, candidate))
     before = service(ecs)
     baseline = primary_deployment(before)
@@ -315,8 +333,11 @@ def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
         and len(before["deployments"]) == 1,
         "Current revision changed, duplicate or still deploying",
     )
+    started_at = time.time()
     report(f"Rolling from revision {previous['revision']} to {candidate['revision']}")
     deployment_id = None
+    smoke_result = None
+    rollback_status = "not_needed"
     try:
         deployment_id = update(ecs, new)
         report(f"Candidate deployment `{deployment_id}`")
@@ -326,8 +347,12 @@ def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
             time.sleep(30)
             observed = verify(ecs, candidate, timeout=0, logs=logs, deployment_id=deployment_id)
             require(ids == observed, "Worker replaced during observation")
+        if smoke_fn is not None:
+            smoke_result = smoke_fn()
         require(not rehearse, "Controlled verifier failure after a successful rollout")
+        require(not rehearse_functional, "Controlled functional smoke failure after healthy startup")
     except Exception:
+        rollback_status = "triggered"
         report("Release failed. Checking rollback.")
         try:
             restored = recovery_target(ecs, baseline, new, deployment_id)
@@ -340,11 +365,63 @@ def roll(ecs, previous, candidate, *, logs=None, rehearse=False):
             verify(
                 ecs, previous, logs=logs, deployment_id=restored, baseline=baseline, retiring_id=deployment_id
             )
+            if smoke_fn is not None:
+                smoke_fn()
+            rollback_status = "restored_and_verified"
         except Exception:
+            rollback_status = "failed"
             report("ROLLBACK UNVERIFIED - stop releases and inspect ECS immediately")
+            write_release_report(
+                report_path,
+                {
+                    "commit_sha": os.environ.get("GITHUB_SHA", ""),
+                    "workflow_run_id": os.environ.get("GITHUB_RUN_ID", ""),
+                    "image_digest": candidate["containerDefinitions"][0]["image"].split("@")[-1],
+                    "previous_revision": str(previous["revision"]),
+                    "new_revision": str(candidate["revision"]),
+                    "environment": os.environ.get("RELEASE_ENVIRONMENT", "dev"),
+                    "start_time": started_at,
+                    "end_time": time.time(),
+                    "duration": round(time.time() - started_at, 3),
+                    "smoke_results": smoke_result,
+                    "rollback_status": rollback_status,
+                },
+            )
             raise
         report("Previous revision verified. Release remains failed.")
+        write_release_report(
+            report_path,
+            {
+                "commit_sha": os.environ.get("GITHUB_SHA", ""),
+                "workflow_run_id": os.environ.get("GITHUB_RUN_ID", ""),
+                "image_digest": candidate["containerDefinitions"][0]["image"].split("@")[-1],
+                "previous_revision": str(previous["revision"]),
+                "new_revision": str(candidate["revision"]),
+                "environment": os.environ.get("RELEASE_ENVIRONMENT", "dev"),
+                "start_time": started_at,
+                "end_time": time.time(),
+                "duration": round(time.time() - started_at, 3),
+                "smoke_results": smoke_result,
+                "rollback_status": rollback_status,
+            },
+        )
         raise
+    write_release_report(
+        report_path,
+        {
+            "commit_sha": os.environ.get("GITHUB_SHA", ""),
+            "workflow_run_id": os.environ.get("GITHUB_RUN_ID", ""),
+            "image_digest": candidate["containerDefinitions"][0]["image"].split("@")[-1],
+            "previous_revision": str(previous["revision"]),
+            "new_revision": str(candidate["revision"]),
+            "environment": os.environ.get("RELEASE_ENVIRONMENT", "dev"),
+            "start_time": started_at,
+            "end_time": time.time(),
+            "duration": round(time.time() - started_at, 3),
+            "smoke_results": smoke_result,
+            "rollback_status": rollback_status,
+        },
+    )
 
 
 def execute(operation, client, account, sha, inputs):
@@ -413,7 +490,15 @@ def execute(operation, client, account, sha, inputs):
         "Rollback image is unavailable in ECR",
     )
     verify(ecs, old, timeout=0, logs=logs)
-    roll(ecs, old, candidate["taskDefinition"], logs=logs, rehearse=operation == "rehearse")
+    smoke_cmd = inputs.get("FUNCTIONAL_SMOKE_CMD", "").strip()
+    extra: dict[str, Any] = {}
+    if smoke_cmd:
+        extra["smoke_fn"] = lambda: subprocess.check_output(smoke_cmd, shell=True, text=True).strip()
+    if inputs.get("REHEARSE_FUNCTIONAL") == "true":
+        extra["rehearse_functional"] = True
+    if inputs.get("RELEASE_REPORT_PATH"):
+        extra["report_path"] = inputs["RELEASE_REPORT_PATH"]
+    roll(ecs, old, candidate["taskDefinition"], logs=logs, rehearse=operation == "rehearse", **extra)
 
 
 def main():

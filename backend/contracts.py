@@ -8,10 +8,12 @@ import re
 import unicodedata
 from datetime import UTC, datetime
 
-from worker.config import ImageConfig
+from worker.config import OUTPUT_FORMATS, RESIZE_MODES, ImageConfig
+from worker.errors import classify_failure
 
 IMAGE = re.compile(r"[0-9a-f]{64}")
 BATCH = re.compile(r"[0-9a-f]{32}")
+VARIANT = re.compile(r"(?:jpeg|png|webp)-\d{2,4}")
 TYPES = {"image/jpeg": {"jpg", "jpeg"}, "image/png": {"png"}, "image/webp": {"webp"}}
 LIMIT = ImageConfig().max_image_bytes
 STATUSES = ("PENDING", "PROCESSING", "RETRYING", "COMPLETED", "FAILED", "EXPIRED", "UPLOAD_FAILED")
@@ -20,6 +22,8 @@ PUBLIC = frozenset(
 imageId batchId filename status attempts createdAt uploadedAt processingStartedAt
 completedAt failedAt originalWidth originalHeight originalSize originalFormat
 thumbnailSize thumbnailWidth thumbnailHeight thumbnailFormat processingTimeMs
+inputBytes outputBytes totalOutputBytes savedBytes transform failureType
+manualRetryCount dlqArchivedAt retriedAt
 """.split()
 )
 SAFE_ERRORS = {
@@ -29,6 +33,7 @@ SAFE_ERRORS = {
     "UNSUPPORTED_FORMAT",
     "ANIMATED_IMAGE",
     "PIXEL_LIMIT",
+    "INVALID_TRANSFORM",
     "RECEIVE_LIMIT",
 }
 
@@ -106,14 +111,62 @@ def parse_body(event, require_key=True):
     return request_id, data
 
 
+def validate_transform(data):
+    raw = data.get("transform")
+    if raw is None:
+        return None
+    require(isinstance(raw, dict), 400, "INVALID_TRANSFORM")
+    require(
+        set(raw) <= {"formats", "sizes", "quality", "resizeMode", "stripMetadata"},
+        400,
+        "INVALID_TRANSFORM",
+    )
+    formats_raw = raw.get("formats", ["JPEG"])
+    require(
+        isinstance(formats_raw, list) and 1 <= len(formats_raw) <= 3,
+        400,
+        "INVALID_TRANSFORM",
+    )
+    formats = []
+    for fmt in formats_raw:
+        require(isinstance(fmt, str) and fmt.upper() in OUTPUT_FORMATS, 400, "INVALID_TRANSFORM")
+        up = fmt.upper()
+        if up not in formats:
+            formats.append(up)
+    sizes_raw = raw.get("sizes", [300])
+    require(isinstance(sizes_raw, list) and 1 <= len(sizes_raw) <= 4, 400, "INVALID_TRANSFORM")
+    sizes = []
+    for edge in sizes_raw:
+        require(type(edge) is int and 32 <= edge <= 2048, 400, "INVALID_TRANSFORM")
+        if edge not in sizes:
+            sizes.append(edge)
+    quality = raw.get("quality", 85)
+    require(type(quality) is int and 1 <= quality <= 100, 400, "INVALID_TRANSFORM")
+    resize_mode = raw.get("resizeMode", "contain")
+    require(isinstance(resize_mode, str) and resize_mode in RESIZE_MODES, 400, "INVALID_TRANSFORM")
+    strip_metadata = raw.get("stripMetadata", True)
+    require(type(strip_metadata) is bool, 400, "INVALID_TRANSFORM")
+    return {
+        "formats": formats,
+        "sizes": sorted(sizes),
+        "quality": quality,
+        "resizeMode": resize_mode,
+        "stripMetadata": strip_metadata,
+    }
+
+
 def validate_files(data, batch):
     if batch:
-        require(set(data) in ({"files"}, {"files", "batchId"}))
+        require(set(data) <= {"files", "batchId", "transform"} and "files" in data)
         if "batchId" in data:
             require(isinstance(data["batchId"], str) and BATCH.fullmatch(data["batchId"]))
         files = data["files"]
     else:
-        files = [data]
+        require(
+            set(data) <= {"filename", "contentType", "size", "sha256", "transform"}
+            and {"filename", "contentType", "size", "sha256"} <= set(data)
+        )
+        files = [{k: data[k] for k in ("filename", "contentType", "size", "sha256")}]
     require(isinstance(files, list) and 1 <= len(files) <= 50, 400, "INVALID_BATCH_SIZE")
     for item in files:
         require(isinstance(item, dict) and set(item) == {"filename", "contentType", "size", "sha256"})
@@ -159,12 +212,35 @@ def validate_confirm(data):
 
 def public_job(row, now):
     out = {k: v for k, v in row.items() if k in PUBLIC}
+    if isinstance(row.get("variants"), dict):
+        safe_variants = {}
+        for variant_id, info in row["variants"].items():
+            if not isinstance(info, dict):
+                continue
+            safe_variants[variant_id] = {
+                k: info[k]
+                for k in (
+                    "variantId",
+                    "format",
+                    "contentType",
+                    "maxEdge",
+                    "width",
+                    "height",
+                    "size",
+                    "sha256",
+                )
+                if k in info
+            }
+        if safe_variants:
+            out["variants"] = safe_variants
     if row["status"] == "PENDING":
         # The upload might already be in S3 with a delayed notification.
         out["uploadWindowClosed"] = now >= row["uploadUntil"]
     if row["status"] in {"FAILED", "RETRYING", "UPLOAD_FAILED"}:
         code = row.get("errorCode")
-        out["errorCode"] = code if code in SAFE_ERRORS else "PROCESSING_ERROR"
+        safe_code = code if code in SAFE_ERRORS else "PROCESSING_ERROR"
+        out["errorCode"] = safe_code
+        out["failureType"] = row.get("failureType") or classify_failure(code)
     return out
 
 
